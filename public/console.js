@@ -12,6 +12,16 @@ const parseTime = (str) => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(str).trim());
   return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
 };
+/** Short colour tag for a cue marker: "Golden yellow" -> "GY", "Pink" -> "Pi". */
+const abbr = (name) => {
+  const words = String(name).replace(/^Custom /, '').split(/\s+/);
+  return words.length > 1 ? words.map((w) => w[0]).join('').toUpperCase().slice(0, 2) : words[0].slice(0, 2);
+};
+/** Black or white text, whichever reads better on this background. */
+const inkFor = (hex) => {
+  const [r, g, b] = hex.match(/\w\w/g).map((h) => parseInt(h, 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#0b0b0b' : '#ffffff';
+};
 const STATUS_TEXT = { preshow: 'Pre-show', playing: 'Playing', paused: 'Paused', stopped: 'Ready', ended: 'Show ended' };
 
 export function initConsole(ctx) {
@@ -63,7 +73,7 @@ export function initConsole(ctx) {
         html += `<li><button type="button" class="song" data-index="${i}" aria-current="${current}" title="Click to cue up, double-click to play">
           <span class="num">${i + 1}</span><span class="title">${esc(song.title)}</span>
           <span class="playing-icon" aria-hidden="true">${current && p.status === 'playing' ? '▶' : ''}</span>
-          <span class="meta"><span class="strip" role="img" aria-label="Colours: ${esc(names.join(', '))}">${chips}</span>
+          <span class="meta"><span class="strip" role="img" aria-label="Colours: ${esc(names.join(', '))}" title="${esc(names.join(' → '))}">${chips}</span>
           <span class="bpm-small">${song.bpm ? `${song.bpm} BPM` : 'no BPM'}</span>${badges(song)}</span>
           ${current ? `<span class="visually-hidden">${p.status === 'playing' ? '(playing)' : '(current)'}</span>` : ''}
         </button></li>`;
@@ -152,8 +162,9 @@ export function initConsole(ctx) {
       const focusedCue = document.activeElement?.classList.contains('cue-mark') ? Number(document.activeElement.dataset.i) : null;
       $('#tl-lane').innerHTML = tl.cues.map((q, i) => {
         const label = `Cue ${i + 1} at ${fmtTime(q.at)}: ${colorName(q.color)}, ${patternLabel(q.pattern)}${q.pulse ? ', pulse on beat' : ', hold'}`;
+        const hex = colorHex(q.color);
         return `<button type="button" class="cue-mark" data-i="${i}" data-pulse="${!!q.pulse}" aria-pressed="${i === selCue}"
-          style="left:${pct(q.at)};background:${colorHex(q.color)}" aria-label="${esc(label)}" title="${esc(label)}"></button>`;
+          style="left:${pct(q.at)};background:${hex};color:${inkFor(hex)}" aria-label="${esc(label)}" title="${esc(label)}"><span aria-hidden="true">${esc(abbr(colorName(q.color)))}</span></button>`;
       }).join('');
       const step = D > 300 ? 60 : 30;
       let ruler = '';

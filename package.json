@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "node start.js",
+    "classic": "node start.js --classic",
     "conductor": "node src/conductor.js",
     "gateways": "node src/gateway.js",
     "test": "node tests/unit.js",

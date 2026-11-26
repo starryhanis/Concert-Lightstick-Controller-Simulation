@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, sleep } from './src/cli.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const args = parseArgs(process.argv.slice(2), { sections: 60, floor: 6, gatewayProcs: 1, http: 3000, open: true, transport: 'udp' });
+const args = parseArgs(process.argv.slice(2), { sections: 60, floor: 6, gatewayProcs: 1, http: 3000, open: true, transport: 'udp', classic: false, sticks: 200 });
 const children = [];
 let shuttingDown = false;
 
@@ -51,15 +51,19 @@ function shutdown(code = 0) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
-const common = ['--sections', String(args.sections), '--floor', String(args.floor)];
+// classic mode: one gateway per lightstick (default 200), to compare with section gateways
+const common = args.classic
+  ? ['--classic', '--sticks', String(args.sticks)]
+  : ['--sections', String(args.sections), '--floor', String(args.floor)];
+const gatewayCount = args.classic ? args.sticks : args.sections;
 run('conductor', 'src/conductor.js', [...common, '--http', String(args.http), '--transport', args.transport]);
 
 // Split the sections over N gateway processes (default 1 process with all gateways).
 const procs = Math.max(1, Math.min(8, Number(args.gatewayProcs) || 1));
-const per = Math.ceil(args.sections / procs);
+const per = Math.ceil(gatewayCount / procs);
 for (let p = 0; p < procs; p++) {
   const from = p * per;
-  const to = Math.min(args.sections, from + per) - 1;
+  const to = Math.min(gatewayCount, from + per) - 1;
   if (from > to) break;
   run(procs > 1 ? `gateways-${p + 1}` : 'gateways', 'src/gateway.js', [...common, '--only', `${from}-${to}`]);
 }

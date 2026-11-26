@@ -259,19 +259,20 @@ export class Gateway extends EventEmitter {
 }
 
 // ---------------------------------------------------------------- CLI
-export function startGateways({ sections = 60, floor = 6, only, host = '127.0.0.1', port = 7700 } = {}) {
-  const stadium = sharedStadium({ sections, floorSections: floor });
+export function startGateways({ sections = 60, floor = 6, only, host = '127.0.0.1', port = 7700, classic = false, sticks = 200 } = {}) {
+  const stadium = sharedStadium(classic ? { layout: 'classic', sticks } : { sections, floorSections: floor });
   const ids = parseRange(only, stadium.sections.length);
   const gateways = ids.map((id) => new Gateway({ sectionId: id, stadium, host, tcpPort: port }).start());
   return { stadium, gateways, stop: () => gateways.forEach((g) => g.stop()) };
 }
 
 if (isMain(import.meta.url)) {
-  const args = parseArgs(process.argv.slice(2), { sections: 60, floor: 6, only: undefined, host: '127.0.0.1', port: 7700, quiet: false });
+  const args = parseArgs(process.argv.slice(2), { sections: 60, floor: 6, only: undefined, host: '127.0.0.1', port: 7700, quiet: false, classic: false, sticks: 200 });
   const { stadium, gateways, stop } = startGateways(args);
   const first = gateways[0]?.sectionId;
   const last = gateways[gateways.length - 1]?.sectionId;
-  console.log(`[gateways] starting ${gateways.length} section gateways (sections ${first}-${last} of ${stadium.sections.length}) -> conductor ${args.host}:${args.port}`);
+  const what = stadium.opts.layout === 'classic' ? 'lightstick gateways (classic mode)' : 'section gateways';
+  console.log(`[gateways] starting ${gateways.length} ${what} (${first}-${last} of ${stadium.sections.length}) -> conductor ${args.host}:${args.port}`);
   let fatalShown = false;
   for (const g of gateways) {
     g.on('error-msg', (m) => {

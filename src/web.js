@@ -60,7 +60,7 @@ function sendJson(res, status, obj) {
  * @param {object} o
  * @param {Record<string, Function>} [o.routes] extra POST handlers: name -> (body) => result
  */
-export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1', routes = {}, hello = () => ({}), player = null } = {}) {
+export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1', routes = {}, hello = () => ({}), player = null, demo = null } = {}) {
   const clients = new Set();
 
   // ---- SSE plumbing --------------------------------------------------------------
@@ -81,6 +81,7 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
     player.on('show', (s) => broadcast('show', s));
     player.on('player', (p) => broadcast('player', p));
   }
+  if (demo) demo.on('demo', (d) => broadcast('demo', d));
   const timers = [
     setInterval(() => { if (flashBatch.length) { broadcast('flash', flashBatch); flashBatch = []; } }, 25),
     setInterval(() => { if (packetBatch.length) { broadcast('packets', packetBatch); packetBatch = []; } }, 200),
@@ -113,6 +114,10 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
       return conductor.state();
     },
     'metrics/reset': () => { conductor.metrics.reset(); return { ok: true }; },
+    demo: (b) => {
+      if (!demo) throw new Error('demo not available');
+      return b.action === 'stop' ? demo.stop() : demo.start();
+    },
     // everything about the setlist: transport, live pads, edits ({ action, ... }, see ShowPlayer.command)
     show: (b) => {
       if (!player) throw new Error('no show loaded');
@@ -136,6 +141,7 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
           show: player ? { ...player.show, version: player.version } : null,
           library: player ? player.library : null,
           player: player ? player.playerState() : null,
+          demo: demo ? demo.state() : null,
           state: conductor.state(), stadium: conductor.stadium.opts, addresses: conductor.addresses(), ...hello(),
         });
         sendEvent(res, 'metrics', conductor.metrics.snapshot());

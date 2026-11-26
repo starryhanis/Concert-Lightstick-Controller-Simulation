@@ -158,6 +158,22 @@ test('stadium: every section has an outline polygon that contains its centre', (
   }
 });
 
+test('classic mode: 200 lightsticks, each its own section (one gateway per stick)', () => {
+  const C = buildStadium({ layout: 'classic' });
+  assert.equal(C.sections.length, 200);
+  assert.equal(C.seats.count, 200);
+  assert.ok(C.sections.every((s, i) => s.seats === 1 && s.start === i && C.seats.section[i] === i));
+  for (const name of PATTERNS) {
+    const pid = patternId(name);
+    for (let i = 0; i < C.seats.count; i++) {
+      const d = seatOnset(pid, 0, 0, C.seats, i);
+      assert.ok(d === -1 || (d >= 0 && d <= 3000), `${name} stick ${i}`);
+    }
+  }
+  assert.equal(buildStadium({ layout: 'classic', sticks: 9999 }).sections.length, 400, 'clamped');
+  assert.equal(buildStadium().opts.layout, 'stadium');
+});
+
 // ---------------------------------------------------------------- patterns
 test('patterns: every pattern gives a valid onset for every seat', () => {
   for (const name of PATTERNS) {
@@ -363,6 +379,21 @@ test('metrics: an undelivered TCP cue is "waiting", not missed, until its gatewa
   assert.equal(m.snapshot().sections[1].cause, CAUSE.OFFLINE);
 });
 
+test('metrics: settled stats leave out the newest cues and split UDP missed from TCP waiting', () => {
+  const m = new Metrics([{ id: 0, code: 'A' }, { id: 1, code: 'B' }], { onTimeMs: 80, deadlineMs: 4000 });
+  m.setStatus(0, 'ready'); m.setStatus(1, 'ready');
+  m.cueSent({ seq: 1, sentAt: 0, color: '#ffffff' }, 'udp', [0, 1]);
+  m.delivered(0, 1, 3);                       // seq 1: one on time, one never arrives (UDP)
+  m.cueSent({ seq: 2, sentAt: 100, color: '#ffffff' }, 'tcp', [0, 1]);
+  m.delivered(0, 2, 500);                     // seq 2: one late, one still waiting (TCP)
+  m.cueSent({ seq: 3, sentAt: 1900, color: '#ffffff' }, 'udp', [0, 1]);
+  m.delivered(0, 3, 2);                       // seq 3: too recent at t=2000, left out
+  const s = m.settledStats(2000, 400);
+  assert.deepEqual([s.cues, s.onTime, s.late, s.missed, s.waiting], [2, 1, 1, 1, 1]);
+  assert.equal(s.deliveries, 4);
+  assert.equal(s.onTimePct + s.latePct + s.missedPct + s.waitingPct, 100, 'percentages add up');
+});
+
 test('cli: argument and range parsing', () => {
   assert.deepEqual(parseArgs(['--sections', '40', '--transport=tcp', '--no-open'], { sections: 60, open: true }), { sections: 40, transport: 'tcp', open: false });
   assert.deepEqual(parseRange('0-2,5,99', 10), [0, 1, 2, 5]);
@@ -456,6 +487,38 @@ test('show player: library only into surprise slots; tap tempo sets BPM and phas
   assert.throws(() => p.command('load-show', { show: { format: 'nope' } }), /invalid show/);
   assert.equal(lookFromCue({ color: 'golden', pattern: 'wave' }, show.palette).colorName, 'Golden yellow');
   p.dispose();
+});
+
+// ---------------------------------------------------------------- demo script timing
+test('demo: each phase gets its own transport and loss, inside its own time window (100x speed)', async () => {
+  const { DemoRunner, DEMO_LENGTH_S } = await import('../src/demo.js');
+  const t0 = performance.now();
+  const netLog = [];
+  const c = {
+    transport: 'udp', stadium: buildStadium(), look: {},
+    net: { cfg: { lossPct: 0, latencyMs: 0, jitterMs: 0 }, get() { return { ...this.cfg }; } },
+    setTransport(t) { this.transport = t; },
+    setNet(cfg) { for (const k in cfg) if (cfg[k] !== undefined) this.net.cfg[k] = cfg[k]; netLog.push({ ms: performance.now() - t0, transport: this.transport, ...this.net.cfg }); },
+    metrics: new Metrics([{ id: 0, code: 'A' }]),
+  };
+  const p = {
+    show, flash() {}, load() {}, seek() {}, setOverride() {}, play() {}, clearOverride() {}, stop() {},
+  };
+  const scale = 0.01; // 78 s script -> 0.78 s
+  const demo = new DemoRunner(c, p, { timeScale: scale });
+  const done = new Promise((r) => demo.on('demo', (d) => { if (d.step === 'done') r(d); }));
+  demo.start();
+  const end = await done;
+  assert.equal(end.results.length, 3);
+  // the moment the real loss is switched on for each phase must fall inside that phase
+  const phaseStart = (i) => (6 + i * 24) * 1000 * scale;
+  const lossOn = netLog.filter((n) => n.lossPct === 30);
+  const udp30 = lossOn.find((n) => n.transport === 'udp');
+  const tcp30 = lossOn.find((n) => n.transport === 'tcp');
+  assert.ok(udp30 && udp30.ms >= phaseStart(1) && udp30.ms < phaseStart(2), `UDP 30% switched on at ${udp30?.ms.toFixed(0)} ms`);
+  assert.ok(tcp30 && tcp30.ms >= phaseStart(2) && tcp30.ms < DEMO_LENGTH_S * 1000 * scale, `TCP 30% switched on at ${tcp30?.ms.toFixed(0)} ms`);
+  assert.equal(c.transport, 'udp', 'network restored after the demo');
+  assert.equal(c.net.cfg.lossPct, 0);
 });
 
 // ---------------------------------------------------------------- runner

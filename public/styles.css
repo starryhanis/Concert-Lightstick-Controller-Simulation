@@ -6,7 +6,7 @@
   --line: #262c3d;
   --text: #e9ecf5;
   --muted: #a2abc0;
-  --faint: #6f7891;
+  --faint: #828ba3; /* 4.7-5.9:1 on every panel (was #6f7891: 3.9:1, failed WCAG AA) */
   --accent: #9b8cff;
   --accent-2: #4fd1ff;
   --ok: #3ddc84;
@@ -269,10 +269,12 @@ dialog p { margin-bottom: 8px; }
 .tl-section[data-current="true"] { border-color: var(--accent); color: var(--text); }
 .tl-lane { position: absolute; left: 0; right: 0; top: 26px; height: 30px; border-radius: 6px; background: #0b0d14; border: 1px dashed #232a3c; cursor: copy; }
 .cue-mark {
-  position: absolute; top: 3px; width: 22px; height: 22px; margin-left: -11px; border-radius: 5px; cursor: grab;
+  position: absolute; top: 3px; width: 24px; height: 22px; margin-left: -12px; border-radius: 5px; cursor: grab;
   border: 2px solid rgba(255, 255, 255, 0.55); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); padding: 0;
+  font: 700 9px/18px system-ui, sans-serif; letter-spacing: -0.2px; text-align: center;
 }
-.cue-mark[data-pulse="true"]::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: rgba(0, 0, 0, 0.35); }
+/* pulse on beat = small dot in the corner; the letters name the colour (colour is never the only signal) */
+.cue-mark[data-pulse="true"]::after { content: ""; position: absolute; right: 1px; top: 1px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .cue-mark[aria-pressed="true"] { border-color: #fff; outline: 2px solid var(--accent-2); outline-offset: 1px; }
 .cue-mark[data-active="true"] { box-shadow: 0 0 10px rgba(255, 255, 255, 0.6); }
 .cue-mark.dragging { cursor: grabbing; opacity: 0.85; }
@@ -390,6 +392,34 @@ pre.json, .packet-log pre { margin: 4px 0 0; white-space: pre-wrap; word-break: 
 .packet-log.hide-cue li[data-kind="cue"], .packet-log.hide-report li[data-kind="report"],
 .packet-log.hide-ctrl li[data-kind="ctrl"], .packet-log.hide-heartbeat li[data-kind="heartbeat"] { display: none; }
 .filters { gap: 4px 12px; }
+
+/* ---------------------------------------------------------------- demo + tour */
+body[data-demo="running"] #override-badge { display: none !important; }
+.demo-btn { background: #2b2552; border-color: #6a5ad0; font-weight: 650; }
+.demo-btn[aria-pressed="true"] { background: #5a1a28; border-color: var(--bad); }
+.demo-caption {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(620px, calc(100% - 28px));
+  background: rgba(10, 12, 20, 0.92); border: 1px solid #4b40a0; border-radius: 12px; padding: 10px 14px; display: grid; gap: 6px; z-index: 4;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+.demo-caption .row { gap: 10px; }
+.demo-caption .row strong { font-size: 15px; flex: 1; }
+.demo-caption p { font-size: 14px; line-height: 1.45; }
+.progress { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.progress > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.2s linear; }
+#demo-summary { max-width: 860px; width: calc(100% - 32px); }
+#demo-summary h2 { color: var(--text); margin-bottom: 10px; }
+#demo-summary p { font-size: 13.5px; line-height: 1.5; margin: 8px 0; }
+.summary-table th[scope="row"] { text-align: left; font-weight: 600; white-space: nowrap; }
+.sum-bar { display: flex; gap: 2px; width: 120px; height: 10px; }
+.sum-bar span { display: block; height: 100%; border-radius: 2px; }
+.tour-ring {
+  position: fixed; z-index: 40; border: 2px solid var(--accent-2); border-radius: 12px; pointer-events: none;
+  box-shadow: 0 0 0 9999px rgba(3, 4, 8, 0.55);
+}
+dialog.tour { position: fixed; margin: 0; z-index: 41; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); max-width: none; }
+dialog.tour h2 { font-size: 15px; color: var(--accent-2); }
+dialog.tour p { font-size: 13.5px; line-height: 1.5; }
 
 /* ---------------------------------------------------------------- responsive */
 /* short screens: let the page scroll instead of squeezing the map or overlapping the footer */

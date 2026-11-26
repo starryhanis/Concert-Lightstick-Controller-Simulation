@@ -203,3 +203,45 @@ Each entry records: my prompt, what the AI did, what failed, how it was fixed, a
 3. Local time with milliseconds, labelled "(local)".
 
 **One thing I learned:** *(draft, rewrite in my own words)* "Reliable" does not mean "on time". TCP's reliability comes from waiting (retransmission timers) and from strict ordering, and both turn a single lost packet into lateness for every message behind it. Seeing the same cue as 28 bytes of binary over UDP and about 150 bytes of JSON over TCP also shows the cost of a readable format.
+
+---
+
+## M6: Demo mode, onboarding, accessibility, classic mode (Thu 26 Nov 2026)
+
+**My prompt:** "Yes, start M6"
+
+**What the AI did:**
+- `src/demo.js`: a 78 s script on the conductor (plus reading time for the summary, about 90 s):
+  - intro, then UDP 0% → UDP 30% → TCP 30%, each cycling MIC Drop's green / red / golden yellow
+  - captions over the stadium, automatic switch to the Network Lab
+  - a summary card with the measured numbers per phase
+  - stop at any time; the network settings are restored
+- First-run tour: 3 steps (the crowd, the show, the network). It starts after the safety warning and can be replayed from the help dialog.
+- Accessibility:
+  - A contrast script checked every text colour against every panel colour.
+  - Timeline cues now carry colour letters (Gr, Re, GY).
+  - The setlist colour strips have tooltips with the names.
+  - Compact header.
+- Classic mode (`npm run classic`, `node test.js --classic`): 200 lightsticks, each with its own gateway (400 sockets), to show why per-seat sockets do not scale.
+- 4 new unit tests (40 total), including the demo script run 100x faster.
+
+**Checked in the built-in browser:**
+- First run: safety warning, then the tour (3 steps, keyboard only, remembered).
+- Two full demo runs: captions, phase timing, summary card, settings restored.
+- Classic mode: 200/200 gateways, 600 datagrams/s. `node test.js --classic`: all 6 checks pass.
+
+**What failed:**
+1. **Contrast:** the hint text colour (#6f7891) measured 4.22:1 on cards and 3.94:1 on inner panels, below the 4.5:1 WCAG AA minimum for small text.
+2. **Demo progress time was wrong** ("30 / 78 s" at about 46 s). The colour-change events copied the previous event (`{ ...this.last }`), and that spread overwrote the freshly computed `elapsed`.
+3. **Demo summary, first run:** UDP 30% showed 71% on time + 24% missed + **5% unaccounted** (cues from the last seconds had not reached the 4 s "missed" deadline yet), and TCP 30% showed **26 "gaps"**, impossible for TCP (UDP losses from the previous phase, noticed by the first TCP cue after the counters were reset).
+4. **The worst one, introduced by the fix for 3:** the second demo run reported UDP 30% as **100% on time with 0 gaps**, so the loss was never applied in that phase. The AI's `at(sec)` helper scheduled "sec seconds from now", not "from the start of the demo". A step scheduled from inside a phase callback therefore ran at twice its time: phase 2's loss was switched on at 60.25 s, in the middle of the TCP phase. The cue counts (51 / 123 / 51 instead of about 68 each) were the clue.
+5. The header was too crowded at 1280 px ("Shortcuts" wrapped onto a second row), and the "LIVE OVERRIDE, press R" badge appeared during the demo, inviting the operator to fight the script.
+
+**How it was fixed:**
+1. Hint colour #828ba3: 4.74-5.88:1 on every panel.
+2. Computed fields are now spread last, so a copied state can never overwrite them.
+3. A `settledStats()` measurement leaves out the cues from the last 0.4 s and counts an old undelivered UDP cue as missed (UDP never retries) but an undelivered TCP cue as still arriving. Each phase also starts with one loss-free resync cue (the same trick as test.js's warm-up). Unit test added.
+4. `at()` now counts from the demo start. A new unit test runs the whole demo at 100x speed against a fake conductor and checks that each phase's loss switches on inside that phase. **The AI put the old code back once to prove the test fails with it** ("UDP 30% switched on at undefined ms"), then restored the fix. Third browser run: UDP 30% = 69% / 0% late / 31% missed, TCP 30% = 0% missed / 42% late, steps at exactly 6, 14, 22 … 70 s.
+5. Shorter network pill, `?` icon for help (with a full screen-reader label), and the override badge is hidden while the demo runs.
+
+**One thing I learned:** *(draft, rewrite in my own words)* Measuring a network experiment means deciding exactly what you count and when. A cue that "has not arrived yet" is missed for UDP but only late for TCP, and phases need clean boundaries (a resync cue, leaving out the last fraction of a second) or one phase's losses leak into the next one's numbers. A test that runs the script fast is how you prove the timing is right.

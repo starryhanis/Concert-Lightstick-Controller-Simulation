@@ -3,7 +3,7 @@
 > Fan-made educational simulation. Not affiliated with HYBE, BIGHIT MUSIC or BTS.
 > No logos, album art, photos, audio or lyrics are included. All visuals are original.
 
-**Status:** work in progress (Computer Networks, Assignment 4). M5 done: Network Lab with live explanations, delivery chart, section health map and a decoded packet log. Demo mode, safety polish and onboarding (M6) are next.
+**Status:** feature-complete for the assignment (Computer Networks, Assignment 4). M6 done: 90-second demo mode with captions and a measured summary, first-run tour, accessibility pass, classic mode. M7 (final README, Wireshark screenshots, demo script) is next.
 
 ## The problem
 
@@ -118,6 +118,52 @@ Switch with the header toggle (**Show / Network Lab**, key `L`). Show mode hides
 
 Status colours follow a fixed status palette (on time `#0ca30c`, late `#fab219`, missed `#d03b3b`). They always come with a symbol and a text label, so colour is never the only signal.
 
+## Demo mode (90 seconds)
+
+Press **▶ Run demo** in the header. The conductor runs a scripted scenario (`src/demo.js`, so the timing does not depend on the browser), shows captions over the stadium, switches to the Network Lab, and measures every phase. MIC Drop plays at about 170 BPM with half-time pulses, and each phase cycles green → red → golden yellow:
+
+1. **UDP, 0% loss:** every section pulses together.
+2. **UDP, 30% loss (simulated):** dim patches (a section that misses a cue can even keep the previous colour for a beat), but every pulse that arrives is on time.
+3. **TCP, 30% loss (simulated):** nothing is lost, but sections pulse late and out of rhythm.
+
+Then a summary card. Real result from the built-in browser on an M2 Pro (one run; it varies a little):
+
+| Phase | On time | Late | Missed | Still arriving | p95 late | Gaps | Retransmits |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| UDP, 0% loss | 100% | 0% | 0% | 0% | 3 ms | 0 | 0 |
+| UDP, 30% loss | 69% | **0%** | 31% | 0% | 3 ms | 1,263 | 0 |
+| TCP, 30% loss | 58% | **42%** | **0%** | 1% | 1.4 s | 0 | 1,672 |
+
+Each phase starts with one loss-free "resync" cue on the new transport, so a UDP loss from the previous phase is not counted as a gap in the next one. Cues from the last 0.4 s of a phase are left out of its numbers. Stop the demo at any time; the network settings are restored afterwards.
+
+## Classic mode: why not one socket per seat?
+
+```bash
+npm run classic           # 200 lightsticks, each with its OWN gateway (1 TCP + 1 UDP socket)
+node test.js --classic    # the same UDP/TCP comparison with 200 gateways
+```
+
+Classic mode uses the same code with a small hall of 200 lightsticks where every stick is its own "section". It works (`node test.js --classic`: 9,600 deliveries per scenario, UDP 30%: 30.2% missed / 0% late, TCP 30%: 0% missed / 40.1% late, all checks PASS), but look at the cost:
+
+| | Classic (per-stick sockets) | Stadium (section gateways) |
+|---|---:|---:|
+| Lightsticks | 200 | 87,423 |
+| Gateways / TCP connections | 200 | 60 |
+| Sockets (TCP + UDP) | 400 | 120 |
+| UDP datagrams per beat | 200 | 60 |
+| At 170 BPM (one cue per beat) | ~570 datagrams/s | ~170 datagrams/s |
+
+Scaling classic mode to the whole stadium would need 87,423 gateways: **174,846 sockets** (more than this Mac's per-process limit, `kern.maxfilesperproc` = 61,440) and about **250,000 datagrams per second**. Section gateways that fan out locally keep it at 60 connections and about 170 datagrams per second.
+
+## Safety, onboarding and accessibility
+
+- **First load:** a photosensitivity warning, then a 3-step tour (the crowd, the show, the network). Both are remembered in the browser. Run the tour again from the help dialog (`?`). The *Continue with reduced flashing* button, and the Esc key, choose the safer option.
+- **No more than 3 flashes per second** (WCAG 2.3.1), enforced in the conductor, in every gateway and in the renderer. Fast songs pulse at half-time. Hold-to-flash runs at 2.5 per second and stops by itself after 8 s.
+- **Reduce flashing:** pulses become 12% dips at most once per second. The OS setting *prefers-reduced-motion* switches it on in the renderer automatically, and turns off UI animations.
+- **Colour is never the only signal:** swatches and setlist colour strips have names, timeline cues carry letters (Gr, Re, GY …), and status uses symbols (✓ ◔ ✕ ⊘) plus text.
+- **Keyboard:** everything works with the keyboard (see `?`), with visible focus rings. The map has a section list alternative. Charts have a table view.
+- **Contrast:** text colours were checked with a script against every panel colour. One failed (hint text at 3.9:1) and was fixed (now 4.7:1 or better).
+
 ## UDP cue packet, version 1 (28 bytes, big-endian / network byte order)
 
 | Offset | Size | Field | Type | Meaning |
@@ -230,6 +276,7 @@ Capture on the loopback interface (`lo0` on macOS). Display filters:
 - A TCP cue that has not arrived yet is counted as "not yet arrived", never as missed, while its gateway is connected, because TCP keeps retransmitting until it gets through. It only becomes missed if the connection drops.
 - In TCP mode, only cue messages go through the simulated retransmission queue. Control messages are sent immediately, so a heartbeat can overtake a delayed cue, which real TCP would not allow.
 - Lateness is measured with one shared clock, which only works because all processes run on the same machine. Across machines you would need clock synchronisation (NTP/PTP).
+- Demo numbers vary a little from run to run (random loss). `node test.js` uses a fixed seed and is reproducible.
 - The browser UI was tested only in the Claude desktop app's built-in (Chromium-based) browser. Safari and Firefox are not verified yet. It uses ES modules, `EventSource`, `<dialog>`, `ResizeObserver` and canvas 2D, which all current browsers support.
 - Cues are sent as one unicast datagram per gateway. A real venue might use multicast or broadcast, which would send one packet for all sections.
 

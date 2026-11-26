@@ -186,7 +186,11 @@ function sectionOutline(s, seats) {
 // ---------------------------------------------------------------------------
 
 export function normalizeOptions(opts = {}) {
-  const o = { ...DEFAULTS, ...opts };
+  if (opts.layout === 'classic') {
+    // classic mode: one lightstick per gateway (one TCP + one UDP socket per stick)
+    return { layout: 'classic', sticks: Math.round(Math.min(400, Math.max(20, Number(opts.sticks) || 200))) };
+  }
+  const o = { ...DEFAULTS, ...opts, layout: 'stadium' };
   o.sections = Math.round(Math.min(LIMITS.maxSections, Math.max(LIMITS.minSections, Number(o.sections) || DEFAULTS.sections)));
   // snap to the nearest supported floor split
   o.floorSections = LIMITS.floorSectionChoices.reduce((best, c) =>
@@ -216,6 +220,7 @@ function tierSectionCounts(bowlSections) {
  */
 export function buildStadium(options = {}) {
   const opts = normalizeOptions(options);
+  if (opts.layout === 'classic') return buildClassic(opts);
   const rand = mulberry32(opts.seed);
   const bowlSeats = opts.totalSeats - opts.floorSeats;
   const tierCounts = tierSectionCounts(opts.sections - opts.floorSections);
@@ -441,5 +446,64 @@ export function buildStadium(options = {}) {
     geometry,
     totals: { seats: n, floor: tiers[0].seats, bowl: n - tiers[0].seats, sections: sections.length },
     bounds: { minX: -outerA, maxX: outerA, minY: -outerB, maxY: outerB },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Classic mode: a small hall where EVERY lightstick is its own "section" with its
+// own gateway, i.e. one TCP + one UDP socket per stick. Fine for 200 sticks; for
+// 87,000 it would need 174,000 sockets, which is why stadium mode uses gateways.
+// ---------------------------------------------------------------------------
+function buildClassic(opts) {
+  const n = opts.sticks;
+  const cols = Math.ceil(Math.sqrt(n * 2));
+  const rows = Math.ceil(n / cols);
+  const pitch = 1.6;
+  const y0 = 7; // first row, metres in front of the stage (stage at the origin)
+  const seats = {
+    count: n, x: new Float32Array(n), y: new Float32Array(n), angleN: new Float32Array(n), dist: new Float32Array(n),
+    distN: new Float32Array(n), tier: new Uint8Array(n), section: new Uint16Array(n), row: new Uint16Array(n),
+    ring: new Uint16Array(n), blockIndex: new Uint16Array(n), checker: new Uint8Array(n), corner: new Uint8Array(n),
+  };
+  let maxDist = 0;
+  for (let i = 0; i < n; i++) {
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    const x = (c - (cols - 1) / 2) * pitch;
+    const y = y0 + r * pitch;
+    seats.x[i] = x; seats.y[i] = y;
+    seats.dist[i] = Math.hypot(x, y);
+    maxDist = Math.max(maxDist, seats.dist[i]);
+    seats.angleN[i] = c / Math.max(1, cols - 1); // WAVE sweeps left to right across the hall
+    seats.tier[i] = 1 + Math.min(2, Math.floor((3 * r) / rows)); // front, middle, back thirds
+    seats.section[i] = i;
+    seats.row[i] = r;
+    seats.ring[i] = r + 1;
+    seats.blockIndex[i] = c;
+    seats.checker[i] = (r + c) & 1;
+    seats.corner[i] = Math.abs(Math.abs(x) - (y - y0) * 0.9) < pitch * 0.9 ? 1 : 0; // two diagonals from the stage
+  }
+  for (let i = 0; i < n; i++) seats.distN[i] = seats.dist[i] / maxDist;
+  const sections = [];
+  for (let i = 0; i < n; i++) {
+    const x = seats.x[i]; const y = seats.y[i]; const h = pitch * 0.42;
+    sections.push({
+      id: i, tier: seats.tier[i], tierName: TIER_NAMES[seats.tier[i]], index: i, code: `S${String(i + 1).padStart(3, '0')}`,
+      name: `Stick ${i + 1} (row ${seats.row[i] + 1})`, start: i, end: i + 1, seats: 1, cx: x, cy: y, rMin: seats.dist[i], rMax: seats.dist[i],
+      outline: [[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]],
+    });
+  }
+  const halfW = ((cols - 1) / 2) * pitch + 3;
+  const yMax = y0 + (rows - 1) * pitch + 3;
+  const hall = [[-halfW, -5], [halfW, -5], [halfW, yMax], [-halfW, yMax]];
+  const tiers = TIER_NAMES.map((name, t) => {
+    const secs = sections.filter((s) => s.tier === t);
+    return { tier: t, name, sections: secs.length, seats: secs.length };
+  });
+  return {
+    opts, seats, sections, tiers,
+    geometry: { approximate: false, classic: true, stage: { r: 3.5 }, catwalks: [], floorOutline: hall, pitchOutline: hall, tierOutlines: [] },
+    totals: { seats: n, floor: 0, bowl: n, sections: n },
+    bounds: { minX: -halfW - 2, maxX: halfW + 2, minY: -7, maxY: yMax + 2 },
   };
 }

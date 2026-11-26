@@ -45,7 +45,9 @@ export class Conductor extends EventEmitter {
     super();
     this.setMaxListeners(50);
     this.opts = { ...DEFAULTS, ...options };
-    this.stadium = buildStadium({ sections: this.opts.sections, floorSections: this.opts.floor });
+    this.stadium = buildStadium(this.opts.classic
+      ? { layout: 'classic', sticks: this.opts.sticks }
+      : { sections: this.opts.sections, floorSections: this.opts.floor });
     this.metrics = new Metrics(this.stadium.sections);
     this.net = new NetSim({ lossPct: this.opts.lossPct, latencyMs: this.opts.latencyMs, jitterMs: this.opts.jitterMs, seed: this.opts.seed });
     this.transport = this.opts.transport === 'tcp' ? 'tcp' : 'udp';
@@ -453,11 +455,12 @@ if (isMain(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2), {
     sections: DEFAULTS.sections, floor: DEFAULTS.floor, transport: 'udp', loss: 0, latency: 0, jitter: 0,
     tcpPort: DEFAULTS.tcpPort, udpPort: DEFAULTS.udpPort, http: 3000, metronome: 0, web: true, refresh: 2000,
+    classic: false, sticks: 200,
   });
   const conductor = new Conductor({
     sections: args.sections, floor: args.floor, transport: args.transport, lossPct: args.loss,
     latencyMs: args.latency, jitterMs: args.jitter, tcpPort: args.tcpPort, udpPort: args.udpPort,
-    idleRefreshMs: args.refresh,
+    idleRefreshMs: args.refresh, classic: !!args.classic, sticks: args.sticks,
   });
   conductor.on('warn', (w) => console.warn(`[conductor] ${w}`));
   conductor.on('gateway', (g) => { if (g.state === 'offline') console.log(`[conductor] section ${g.sectionId} offline (${g.reason})`); });
@@ -467,7 +470,9 @@ if (isMain(import.meta.url)) {
   console.log('[conductor] ready');
   console.log(`  TCP control   ${a.tcp}   (JSON lines)`);
   console.log(`  UDP cues      from ${a.udp} to ports ${a.udpGatewayPorts}   (28-byte binary)`);
-  console.log(`  stadium       ${st.sections.length} sections, ${st.totals.seats.toLocaleString('en')} places (approximate model)`);
+  console.log(st.opts.layout === 'classic'
+    ? `  classic mode  ${st.sections.length} lightsticks, one gateway (1 TCP + 1 UDP socket) each`
+    : `  stadium       ${st.sections.length} sections, ${st.totals.seats.toLocaleString('en')} places (approximate model)`);
   console.log(`  cue transport ${conductor.transport.toUpperCase()}, simulated loss ${conductor.net.lossPct}%, latency ${conductor.net.latencyMs} ms, jitter ${conductor.net.jitterMs} ms`);
   // The show: setlist + song library, played by the ShowPlayer (the master clock).
   const { readFile } = await import('node:fs/promises');
@@ -489,7 +494,9 @@ if (isMain(import.meta.url)) {
   }
   if (args.web) {
     const { startWebServer } = await import('./web.js');
-    const web = await startWebServer(conductor, { port: args.http, player });
+    const { DemoRunner } = await import('./demo.js');
+    const demo = new DemoRunner(conductor, player);
+    const web = await startWebServer(conductor, { port: args.http, player, demo });
     console.log(`  HTTP + SSE    http://localhost:${web.port}`);
   }
   if (args.metronome > 0) {

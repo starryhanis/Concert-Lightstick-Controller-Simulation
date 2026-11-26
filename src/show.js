@@ -244,7 +244,7 @@ export class ShowPlayer extends EventEmitter {
   // ------------------------------------------------------------------ live pads
   setOverride(patch) {
     const o = { ...(this.override || {}) };
-    for (const k of ['color', 'pattern', 'param', 'blackout', 'intensity']) if (k in patch) o[k] = patch[k];
+    for (const k of ['color', 'pattern', 'param', 'blackout', 'intensity', 'pulse']) if (k in patch) o[k] = patch[k];
     if (o.color) {
       const c = resolveColor(this.palette, o.color);
       if (!c) throw new RangeError(`unknown colour ${o.color}`);

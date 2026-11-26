@@ -208,6 +208,31 @@ export class Metrics {
     }
   }
 
+  /**
+   * Outcome counts "as of now", for a phase that just ended (demo summary):
+   *  - cues sent in the last settleMs are left out (they belong to the boundary),
+   *  - an older UDP delivery that has not arrived is missed (UDP never retries),
+   *  - an older TCP delivery that has not arrived is still waiting (TCP keeps retrying).
+   */
+  settledStats(now, settleMs = 400) {
+    let { cues, onTime, late, missed } = this.totals;
+    let waiting = 0;
+    for (const e of this.cues.values()) {
+      const age = now - e.sentAt;
+      if (age < settleMs) {
+        cues--;
+        for (const id of e.got.keys()) { if (e.got.get(id) <= this.onTimeMs) onTime--; else late--; }
+        continue;
+      }
+      if (e.finalized) continue;
+      const missing = e.expected.size - e.got.size;
+      if (e.transport === 'udp') missed += missing; else waiting += missing;
+    }
+    const all = onTime + late + missed + waiting;
+    const p = (v) => (all ? (100 * v) / all : 0);
+    return { cues, deliveries: all, onTime, late, missed, waiting, onTimePct: p(onTime), latePct: p(late), missedPct: p(missed), waitingPct: p(waiting) };
+  }
+
   /** Deliveries still in flight (neither reported nor past the deadline). */
   pending() {
     let p = 0;

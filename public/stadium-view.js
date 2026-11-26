@@ -95,7 +95,7 @@ export class StadiumView {
       limiter: new FlashLimiter(),
     }));
     this.buildGrid();
-    this.dirty = true;
+    this.resetView();
   }
 
   setReduceFlashing(on) {
@@ -465,7 +465,8 @@ export class StadiumView {
   }
 
   resetView() {
-    this.view = { cx: 0, cy: 0, zoom: 1 };
+    const b = this.st ? this.st.bounds : { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+    this.view = { cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2, zoom: 1 }; // centre of the model
     this.dirty = true;
   }
 

@@ -27,7 +27,8 @@
       <label><input type="radio" name="mode" value="show" checked> <span>Show</span></label>
       <label><input type="radio" name="mode" value="lab"> <span>Network Lab</span></label>
     </div>
-    <button type="button" class="pill pill-btn" id="help-btn" aria-haspopup="dialog">Shortcuts <kbd>?</kbd></button>
+    <button type="button" class="pill pill-btn demo-btn" id="demo-btn" aria-pressed="false">▶ Run demo</button>
+    <button type="button" class="pill pill-btn" id="help-btn" aria-haspopup="dialog" aria-label="Keyboard shortcuts and help (?)" title="Keyboard shortcuts and help">?</button>
   </div>
 </header>
 
@@ -61,6 +62,16 @@
       <div class="map-note"><span aria-hidden="true">N ↑</span> Approximate, original seat map</div>
       <div id="override-badge" class="override-badge" hidden>LIVE OVERRIDE · press R for song colours</div>
       <div id="perf" class="perf" aria-hidden="true"></div>
+      <div id="demo-caption" class="demo-caption" role="status" aria-live="polite" hidden>
+        <div class="row">
+          <strong id="demo-title">Demo</strong>
+          <span id="demo-color" class="muted small"></span>
+          <span id="demo-time" class="muted small"></span>
+          <button type="button" class="btn small" id="demo-stop">Stop demo</button>
+        </div>
+        <p id="demo-text"></p>
+        <div id="demo-progress" class="progress" role="progressbar" aria-label="Demo progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+      </div>
       <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
       <div id="empty" class="empty-state">
         <div class="spinner" aria-hidden="true"></div>
@@ -277,7 +288,11 @@
     </tbody>
   </table>
   <p class="hint">Shortcuts are off while you type in a field.</p>
-  <div class="row end"><button type="button" class="btn primary" id="help-close">Close</button></div>
+  <div class="row end">
+    <button type="button" class="btn" id="help-tour">Take the tour</button>
+    <button type="button" class="btn" id="help-demo">Run the demo</button>
+    <button type="button" class="btn primary" id="help-close">Close</button>
+  </div>
 </dialog>
 
 <dialog id="song-dialog" aria-labelledby="song-dialog-title">
@@ -318,6 +333,26 @@
       <button type="submit" class="btn primary" id="sf-save" value="save">Save</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="demo-summary" aria-labelledby="summary-title">
+  <h2 id="summary-title">Demo summary · MIC Drop, 60 section gateways</h2>
+  <div id="summary-body"></div>
+  <div class="row end">
+    <button type="button" class="btn" id="summary-again">Run again</button>
+    <button type="button" class="btn primary" id="summary-close">Close</button>
+  </div>
+</dialog>
+
+<div id="tour-ring" class="tour-ring" hidden></div>
+<dialog id="tour" class="tour" aria-labelledby="tour-title" aria-describedby="tour-body">
+  <h2 id="tour-title">Tour</h2>
+  <p id="tour-body"></p>
+  <div class="row end">
+    <button type="button" class="btn small" id="tour-skip">Skip</button>
+    <button type="button" class="btn small" id="tour-back">Back</button>
+    <button type="button" class="btn small primary" id="tour-next">Next</button>
+  </div>
 </dialog>
 
 <script type="module" src="/app.js"></script>

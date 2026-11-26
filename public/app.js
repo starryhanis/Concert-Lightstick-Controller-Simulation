@@ -5,6 +5,8 @@
 import { StadiumView } from './stadium-view.js';
 import { initConsole } from './console.js';
 import { initLab } from './lab.js';
+import { initDemo } from './demo-ui.js';
+import { initTour } from './tour.js';
 import { nowMs } from '/src/protocol.js';
 import { PATTERNS, PATTERN_INFO } from '/src/patterns.js';
 import { TIER_NAMES } from '/src/stadium.js';
@@ -195,7 +197,8 @@ function applyServerState(s) {
     if (document.activeElement !== $(`#${id}`)) $(`#${id}`).value = s[key];
     $(`#${id}-out`).textContent = `${s[key]}${unit}`;
   }
-  $('#net-text').textContent = `Cues via ${s.transport.toUpperCase()} · loss ${s.lossPct}% (simulated)`;
+  $('#net-text').textContent = `${s.transport.toUpperCase()} · ${s.lossPct}% loss (simulated)`;
+  $('#net-pill').title = `Cue transport ${s.transport.toUpperCase()}, simulated packet loss ${s.lossPct}%`;
   updateReduce();
   lab?.onState(s);
 }
@@ -214,6 +217,8 @@ function setMode(mode) {
 }
 for (const r of document.querySelectorAll('input[name="mode"]')) r.onchange = () => setMode(r.value);
 setMode(store.get('ls.mode') || 'show');
+const demoUi = initDemo({ $, esc, post, setMode, showBanner });
+const tour = initTour({ $, store });
 
 // ------------------------------------------------------------------ section inspector + tooltip
 function sectionDetails(id) {
@@ -324,17 +329,23 @@ function connect() {
     setConn('ok');
     hideBanner();
     view.setStadium(h.stadium);
+    if (h.stadium.layout === 'classic') {
+      $('.sub').innerHTML = `<span class="tag">classic mode</span> ${view.st.sections.length} lightsticks, one gateway (1 TCP + 1 UDP socket) each`;
+      $('.map-note').textContent = 'Classic mode: every lightstick has its own gateway';
+    }
     if ($('#sec-select').options.length <= 1) fillSectionSelect();
     lab.setVisible(document.body.dataset.mode === 'lab');
     applyServerState(h.state);
     if (h.show) { state.show = h.show; state.library = h.library; }
     if (h.player) setPlayer(h.player);
+    if (h.demo) demoUi.onDemo(h.demo);
     consoleUi.renderShow();
     $('#empty').hidden = true;
   });
   es.addEventListener('state', (e) => applyServerState(JSON.parse(e.data)));
   es.addEventListener('metrics', (e) => { state.metrics = JSON.parse(e.data); renderMetrics(); lab.onMetrics(state.metrics); });
   es.addEventListener('packets', (e) => lab.onPackets(JSON.parse(e.data)));
+  es.addEventListener('demo', (e) => demoUi.onDemo(JSON.parse(e.data)));
   es.addEventListener('show', (e) => { state.show = JSON.parse(e.data); consoleUi.renderShow(); });
   es.addEventListener('player', (e) => setPlayer(JSON.parse(e.data)));
   es.addEventListener('cue', (e) => {
@@ -377,11 +388,13 @@ function setPlayer(p) {
 // ------------------------------------------------------------------ first-run safety warning + help
 function safetyGate() {
   const dlg = $('#safety');
-  if (store.get('ls.safetyAck') || typeof dlg.showModal !== 'function') return;
+  const tourIfNew = () => { if (!tour.seen) setTimeout(() => tour.start(), 400); };
+  if (store.get('ls.safetyAck') || typeof dlg.showModal !== 'function') { tourIfNew(); return; }
   const close = (reduced) => {
     store.set('ls.safetyAck', reduced ? 'reduced' : 'ok');
     dlg.close();
     if (reduced) post('config', { reduceFlashing: true });
+    tourIfNew(); // first run: safety warning first, then the 3-step tour
   };
   $('#safety-ok').onclick = () => close(false);
   $('#safety-reduced').onclick = () => close(true);
@@ -392,6 +405,8 @@ function safetyGate() {
 const help = $('#help');
 $('#help-btn').onclick = () => help.showModal();
 $('#help-close').onclick = () => help.close();
+$('#help-tour').onclick = () => { help.close(); tour.start(); };
+$('#help-demo').onclick = () => { help.close(); post('demo', { action: 'start' }); };
 
 // ------------------------------------------------------------------ keyboard shortcuts
 const anyDialogOpen = () => [...document.querySelectorAll('dialog')].some((d) => d.open);

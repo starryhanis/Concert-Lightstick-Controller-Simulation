@@ -22,7 +22,7 @@ import { parseArgs, sleep } from './src/cli.js';
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const args = parseArgs(process.argv.slice(2), {
   bpm: 170, cues: 48, loss: 30, seed: 42, sections: 60, floor: 6, quick: false,
-  tcpPort: 7400, udpPort: 7401, udpBase: 42000,
+  tcpPort: 7400, udpPort: 7401, udpBase: 42000, classic: false, sticks: 200,
 });
 if (args.quick) { args.bpm = 600; args.cues = 40; }
 const intervalMs = 60000 / args.bpm;
@@ -30,12 +30,13 @@ const PALETTE = ['#43a047', '#e53935', '#ffc107']; // MIC Drop: green, red, gold
 
 const conductor = new Conductor({
   sections: args.sections, floor: args.floor, tcpPort: args.tcpPort, udpPort: args.udpPort,
-  udpBasePort: args.udpBase, seed: args.seed,
+  udpBasePort: args.udpBase, seed: args.seed, classic: !!args.classic, sticks: args.sticks,
 });
 await conductor.start();
 
-const gw = spawn(process.execPath, [path.join(ROOT, 'src/gateway.js'), '--sections', String(args.sections),
-  '--floor', String(args.floor), '--port', String(args.tcpPort), '--quiet'], { stdio: ['ignore', 'inherit', 'inherit'] });
+const layoutArgs = args.classic ? ['--classic', '--sticks', String(args.sticks)] : ['--sections', String(args.sections), '--floor', String(args.floor)];
+const gw = spawn(process.execPath, [path.join(ROOT, 'src/gateway.js'), ...layoutArgs, '--port', String(args.tcpPort), '--quiet'],
+  { stdio: ['ignore', 'inherit', 'inherit'] });
 const cleanup = async () => { gw.kill('SIGTERM'); await conductor.stop(); };
 process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
 
@@ -48,8 +49,13 @@ while (conductor.metrics.snapshot().gateways.ready < total) {
 }
 
 const st = conductor.stadium;
-console.log(`\nLightstick cue delivery benchmark (stadium mode)`);
-console.log(`  ${total} section gateways in a separate process, ${st.totals.seats.toLocaleString('en')} places (approximate model)`);
+if (args.classic) {
+  console.log(`\nLightstick cue delivery benchmark (CLASSIC mode: one gateway per lightstick)`);
+  console.log(`  ${total} gateways (${total} TCP + ${total} UDP sockets) in a separate process, 1 lightstick each`);
+} else {
+  console.log(`\nLightstick cue delivery benchmark (stadium mode)`);
+  console.log(`  ${total} section gateways in a separate process, ${st.totals.seats.toLocaleString('en')} places (approximate model)`);
+}
 console.log(`  ${args.cues} cues per scenario at ${args.bpm} cues/min (one every ${intervalMs.toFixed(0)} ms), seed ${args.seed}`);
 console.log(`  on time = applied <= ${ON_TIME_MS} ms after the conductor fired it. Loss is SIMULATED.`);
 console.log(`  ${os.cpus()[0]?.model ?? os.arch()}, Node ${process.version}, ${os.platform()}\n`);
