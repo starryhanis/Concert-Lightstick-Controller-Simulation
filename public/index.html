@@ -114,7 +114,10 @@
             <span id="tap-out" class="muted small" aria-live="polite"></span>
           </div>
         </div>
-        <button type="button" class="btn small" id="edit-song" aria-haspopup="dialog">Edit song…</button>
+        <div class="row tight song-tools">
+          <button type="button" class="btn small" id="edit-song" aria-haspopup="dialog">Edit song…</button>
+          <button type="button" class="btn small" id="director-btn" aria-haspopup="dialog" aria-label="AI Show Director: design a cue sheet for this song" title="Design, check and revise a cue sheet for this song">AI Director…</button>
+        </div>
       </div>
 
       <div class="timeline" id="timeline">
@@ -341,6 +344,31 @@
   <div class="row end">
     <button type="button" class="btn" id="summary-again">Run again</button>
     <button type="button" class="btn primary" id="summary-close">Close</button>
+  </div>
+</dialog>
+
+<dialog id="director-dialog" aria-labelledby="director-title">
+  <h2 id="director-title">AI Show Director</h2>
+  <p id="dir-engine" class="engine-badge"></p>
+  <p class="hint">Designs a cue sheet for <strong id="dir-song">this song</strong> from its BPM, structure and colours, checks it (3 flashes per second, valid patterns, colour order, timing, no hard cuts) and revises it. Nothing changes until you press <strong>Apply to timeline</strong>.</p>
+  <div class="row">
+    <button type="button" class="btn primary" id="dir-generate">Generate cue sheet</button>
+    <span id="dir-status" class="muted small" role="status" aria-live="polite"></span>
+  </div>
+  <div id="dir-result" hidden>
+    <p id="dir-notes"></p>
+    <ol id="dir-rounds" class="rounds"></ol>
+    <div id="dir-strip" class="dir-strip" aria-hidden="true"></div>
+    <div class="dir-table-wrap">
+      <table class="data-table dir-table">
+        <thead><tr><th>Time</th><th>Section</th><th>Colour</th><th>Pattern</th><th>Beat</th><th>Why</th></tr></thead>
+        <tbody id="dir-cues"></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="row end">
+    <button type="button" class="btn" id="dir-close">Close</button>
+    <button type="button" class="btn primary" id="dir-apply" disabled>Apply to timeline</button>
   </div>
 </dialog>
 

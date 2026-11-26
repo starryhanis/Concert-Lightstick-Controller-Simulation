@@ -7,6 +7,7 @@ import { initConsole } from './console.js';
 import { initLab } from './lab.js';
 import { initDemo } from './demo-ui.js';
 import { initTour } from './tour.js';
+import { initDirector } from './director-ui.js';
 import { nowMs } from '/src/protocol.js';
 import { PATTERNS, PATTERN_INFO } from '/src/patterns.js';
 import { TIER_NAMES } from '/src/stadium.js';
@@ -219,6 +220,7 @@ for (const r of document.querySelectorAll('input[name="mode"]')) r.onchange = ()
 setMode(store.get('ls.mode') || 'show');
 const demoUi = initDemo({ $, esc, post, setMode, showBanner });
 const tour = initTour({ $, store });
+initDirector({ $, esc, state, call });
 
 // ------------------------------------------------------------------ section inspector + tooltip
 function sectionDetails(id) {
@@ -339,6 +341,7 @@ function connect() {
     if (h.show) { state.show = h.show; state.library = h.library; }
     if (h.player) setPlayer(h.player);
     if (h.demo) demoUi.onDemo(h.demo);
+    state.director = h.director; // which AI Show Director engine the conductor will use
     consoleUi.renderShow();
     $('#empty').hidden = true;
   });

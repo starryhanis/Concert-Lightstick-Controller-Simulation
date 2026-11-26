@@ -421,6 +421,22 @@ dialog.tour { position: fixed; margin: 0; z-index: 41; box-shadow: 0 12px 40px r
 dialog.tour h2 { font-size: 15px; color: var(--accent-2); }
 dialog.tour p { font-size: 13.5px; line-height: 1.5; }
 
+/* ---------------------------------------------------------------- AI Show Director */
+.song-tools { flex-wrap: wrap; justify-content: flex-end; }
+#director-dialog { max-width: 820px; width: calc(100% - 32px); }
+#director-dialog h2 { color: var(--text); }
+.engine-badge { display: inline-block; padding: 4px 10px; border-radius: 8px; font-size: 12.5px; border: 1px solid var(--line); background: var(--panel-2); }
+.engine-badge[data-engine="claude"] { border-color: #6a5ad0; }
+.engine-badge[data-engine="rule-based"] { border-color: #5b6275; }
+.rounds { margin: 6px 0; padding-left: 20px; font-size: 13px; display: grid; gap: 3px; }
+.rounds .ok { color: #7ee08a; }
+.rounds .bad { color: #ffd38a; }
+.dir-strip { position: relative; height: 18px; border-radius: 4px; background: var(--bg); border: 1px solid var(--line); margin: 8px 0; overflow: hidden; }
+.dir-strip span { position: absolute; top: 0; bottom: 0; }
+.dir-table-wrap { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.dir-table td, .dir-table th { text-align: left !important; vertical-align: top; }
+.dir-table td:last-child { color: var(--muted); }
+
 /* ---------------------------------------------------------------- responsive */
 /* short screens: let the page scroll instead of squeezing the map or overlapping the footer */
 @media (max-height: 760px) and (min-width: 1101px) {

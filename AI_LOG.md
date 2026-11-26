@@ -280,5 +280,42 @@ Each entry records: my prompt, what the AI did, what failed, how it was fixed, a
 
 - **Done:** every mandatory part of the brief. Real TCP + UDP sockets in the backend (60 section gateways, 1 TCP + 1 UDP socket each). Simulated loss, latency and jitter, with UDP/TCP switching. Stadium view, show console, live pads, Network Lab, demo mode, safety limits, onboarding, accessibility, classic mode, benchmark, Wireshark dissector, README, demo script and this log.
 - **Tests:** 40 unit tests, the `node test.js` benchmark with 6 PASS/FAIL checks (stadium and classic mode), plus browser checks in every UI milestone.
-- **Not done (optional, from the cut list):** AI Show Director, audio as master clock, fan view.
+- **Not done (optional, from the cut list):** audio as master clock, fan view. (The AI Show Director was added afterwards; see the next entry.)
 - **Still for me to do:** put my name in `LICENSE`, take Wireshark GUI screenshots, rewrite the "One thing I learned" drafts in my own words, record the demo (DEMO_SCRIPT.md), push to GitHub.
+
+---
+
+## Extra: AI Show Director (optional feature, Thu 26 Nov 2026)
+
+**My prompt:** "Yes, build it"
+
+**What the AI did:**
+- Read the Claude API guidance first.
+  - The brief demands zero npm dependencies, so the Claude engine calls the Messages API with Node's built-in `fetch` instead of the SDK package: API version `2026-10-21`, model `claude-opus-5-5`, structured JSON output with a schema (colour and pattern lists as enums), effort `medium`.
+  - Server-side refusal fallback is on by default.
+  - It checks `stop_reason` (refusal / max_tokens) before reading the answer.
+  - It sends the full assistant turn back unchanged when asking for a revision.
+- `src/director.js`:
+  - **engine choice**, Claude only if `ANTHROPIC_API_KEY` is set
+  - a **rule-based designer** (a look per section type, chorus accents, a heartbeat only where two pulses fit)
+  - a **validator**: patterns and parameters; the song's colours in order; timing and spacing; no hard cuts; no pulses without a BPM; a simulation of every flash against the 3-per-second limit
+  - up to **2 Claude revision rounds** fed by the validator's findings
+  - a deterministic **repair** step for anything still wrong
+- `POST /api/director` to suggest; `apply` re-validates on the server before changing the show. A dialog shows the engine in plain words, every round, every repair, a colour strip, and each cue with its reason.
+- 7 new unit tests (47 total), including the Claude path with a **mocked** API: exact headers and body, a revision round, and falling back on a 401 or a refusal.
+
+**Checked:**
+- The rule-based designer gives a valid sheet for all 28 songs (setlist + library) on the first try.
+- In the browser: the dialog says "Rule-based fallback (no ANTHROPIC_API_KEY set) … not an AI model". MIC Drop got 13 cues with reasons, all checks passed, and applying put them on the timeline.
+- An unsafe sheet POSTed straight to the API was refused with "Up to 4 flashes in one second; the limit is 3".
+- **Not checked:** a live Claude call, since no API key is available on this machine.
+
+**What failed:**
+1. The repair step left a sheet invalid ("Not every song colour is used") when all of a bad sheet's cues were in the first 30 seconds: re-spreading colours by section can only produce the colours of the sections that have cues.
+2. The first cue-sheet validator could have been too lenient without anyone noticing, because the rule-based designs all passed.
+
+**How it was fixed:**
+1. Repair now gives every section that has no cue one cue at its start (at least 1 s after the previous cue), so every colour appears, in order.
+2. Unit tests feed the validator deliberately bad sheets: foreign colour, wrong colour order, hard cut, cues 0.4 s apart, bad parameter, unknown pattern, pulses and alternating patterns without a BPM, and a heartbeat that makes 4 flashes per second. They check that each problem is reported and that repair fixes it.
+
+**One thing I learned:** *(draft, rewrite in my own words)* An AI that designs something safety-relevant needs a checker it cannot talk its way past: here every design, from Claude or from the rules, goes through the same validator, and the server checks again before applying. The AI is useful for the creative part; the rules guard the limits.

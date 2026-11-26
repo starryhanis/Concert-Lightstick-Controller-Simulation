@@ -13,7 +13,7 @@ Computer Networks, Assignment 4 ("Build something" with Agentic AI). Node.js 18+
 
 ```bash
 npm start          # conductor + 60 gateways (separate processes), opens http://localhost:3000
-npm test           # 40 unit tests
+npm test           # 47 unit tests
 node test.js       # UDP vs TCP benchmark, 0% and 30% loss (about 90 s; --quick for about 30 s)
 npm run classic    # classic mode: 200 lightsticks, each with its own gateway
 ```
@@ -199,6 +199,28 @@ Shortcuts: `Space` play/pause, `G` GO, `N`/`P` next/previous song, `S` stop, `1`
 
 ![Demo summary card](docs/screenshots/demo-summary.png)
 
+### AI Show Director (optional)
+
+**AI Director…** (next to Edit song) designs a cue sheet for the current song from its BPM, structure and colours. It then **checks** the sheet and **revises** it. Nothing changes until you press **Apply to timeline**.
+
+- **Which engine runs is always shown.** If `ANTHROPIC_API_KEY` is set in the conductor's environment, it asks **Claude** (`claude-opus-5-5`). Otherwise a clearly labelled **rule-based fallback** runs: deterministic rules written in code, not an AI model. If a Claude call fails (wrong key, rate limit, refusal, timeout), the dialog says so and the rule-based fallback runs instead.
+
+  ```bash
+  ANTHROPIC_API_KEY=... npm start     # Claude engine; without the variable: rule-based fallback
+  ```
+
+- **The checks** ([src/director.js](src/director.js)):
+  - valid patterns and parameters
+  - only the song's colours, first appearing in their listed order, all of them used
+  - the first cue at 0 s, cues sorted and at least 1 s apart
+  - colour changes fade over at least 150 ms (no hard cuts)
+  - no pulses or alternating patterns on a song without a BPM
+  - a simulation of every pulse, including heartbeat second pulses, proving **never more than 3 flashes in any second**
+- **The loop:** problems found in Claude's sheet are sent back to Claude for up to 2 revisions. Whatever is still wrong is fixed by a deterministic repair step, and the dialog lists every round and every repair.
+- **Applying** re-runs the checks on the server, so an unsafe sheet is refused even if it is sent straight to the API.
+- **Claude request details:** the Messages API via Node's built-in `fetch` (the project has zero npm dependencies, so no SDK package), API version `2026-10-21`, structured JSON output with a schema, effort `medium`. Server-side refusal fallback is on by default (`fallbacks: "default"`). This mode sends the song's title, colours and structure to the Claude API.
+- **What was tested:** the Claude path was tested with a mocked API in the unit tests (request headers and body, a revision round, auth-error and refusal fallbacks), but **not against the live API**, because no key was available while building. The rule-based designer produces a valid sheet for all 28 songs (setlist + library) without needing repair.
+
 ## Wireshark
 
 Capture on **Loopback: lo0** (macOS) and load the included dissector so the cue packets are decoded:
@@ -267,11 +289,12 @@ The same capture shows a gateway being disconnected on purpose (`POST /api/kick`
 | `src/metrics.js` | on time / late / missed per cue and section, causes, rates |
 | `src/show.js` | show player (master clock), live pads, validated show editing |
 | `src/demo.js` | the 90-second demo script |
+| `src/director.js` | AI Show Director: cue-sheet designer, validator and repair (Claude engine optional) |
 | `src/web.js` | HTTP + Server-Sent Events bridge (localhost only, JSON-only POSTs) |
 | `src/stadium.js`, `src/patterns.js`, `src/safety.js`, `src/setlist.js` | stadium model, patterns, flash limiter, setlist validation (all shared with the browser) |
 | `public/` | the browser UI (`stadium-view.js` renderer, `console.js`, `lab.js`, `demo-ui.js`, `tour.js`) |
 | `data/` | setlist and song library |
-| `tests/unit.js` | 40 unit tests (`node:assert`, no framework) |
+| `tests/unit.js` | 47 unit tests (`node:assert`, no framework) |
 | `wireshark/lightstick.lua` | Wireshark dissector for the cue packet |
 | `tools/screenshots.js` | regenerates `docs/screenshots/` with headless Chrome (needs Node 22+) |
 
@@ -295,6 +318,7 @@ The project was built with an AI coding agent (Claude Code) as a pair-programmer
 - Cues are one unicast datagram per gateway. A real venue might use multicast or broadcast.
 - **The seat map is approximate and original.** Floor sections are less balanced (about 1.5k-3k places) than bowl sections.
 - **Colours are fan-compiled and some are unverified.** Tempos and lengths are editable; most are unknown or placeholders.
+- The AI Show Director's Claude engine was only tested against a mocked API (no key was available). The rule-based fallback is fully tested.
 - There is no audio: songs follow a clock. Demo numbers vary a little from run to run (random loss), while `node test.js` uses a fixed seed.
 - The UI was tested in Chromium (the Claude desktop app's built-in browser and headless Chrome). Safari and Firefox have not been verified.
 

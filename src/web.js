@@ -15,6 +15,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { directCueSheet, validateCueSheet, engineInfo } from './director.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHARED_MODULES = new Set(['protocol.js', 'patterns.js', 'stadium.js', 'safety.js', 'setlist.js']);
@@ -114,6 +115,20 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
       return conductor.state();
     },
     'metrics/reset': () => { conductor.metrics.reset(); return { ok: true }; },
+    // AI Show Director: propose a cue sheet (nothing changes), or apply one after re-checking it
+    director: async (b) => {
+      if (!player) throw new Error('no show loaded');
+      const index = Number(b.index);
+      const song = player.show.songs[index];
+      if (!song) throw new RangeError(`no song ${b.index}`);
+      if (b.action === 'apply') {
+        const v = validateCueSheet(song, b.sheet, player.palette);
+        if (!v.ok) throw Object.assign(new Error('the cue sheet did not pass the safety and timing checks'), { errors: v.problems.map((p) => p.msg) });
+        player.setTimeline(index, b.sheet, `director:${b.engine || 'unknown'}`);
+        return { applied: b.sheet.cues.length };
+      }
+      return directCueSheet(song, player.palette);
+    },
     demo: (b) => {
       if (!demo) throw new Error('demo not available');
       return b.action === 'stop' ? demo.stop() : demo.start();
@@ -142,6 +157,7 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
           library: player ? player.library : null,
           player: player ? player.playerState() : null,
           demo: demo ? demo.state() : null,
+          director: engineInfo(),
           state: conductor.state(), stadium: conductor.stadium.opts, addresses: conductor.addresses(), ...hello(),
         });
         sendEvent(res, 'metrics', conductor.metrics.snapshot());

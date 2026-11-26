@@ -396,6 +396,15 @@ export class ShowPlayer extends EventEmitter {
     });
   }
 
+  /** Replace a song's whole timeline (e.g. a cue sheet from the AI Show Director). */
+  setTimeline(index, timeline, by = 'operator') {
+    return this.edit(index, (song) => {
+      const tl = { sections: timeline.sections, cues: timeline.cues.map((q) => ({ ...q })), generated: false, by };
+      tl.cues.sort((a, b) => a.at - b.at);
+      song.timeline = tl;
+    });
+  }
+
   /** Put a library song into a surprise slot. Colours stay unverified. */
   fromLibrary(index, libraryId) {
     const lib = this.library.songs.find((s) => s.id === libraryId);
@@ -477,6 +486,7 @@ export class ShowPlayer extends EventEmitter {
       case 'respread': return this.respread(Number(a.index));
       case 'sections': return this.setSections(Number(a.index), a.sections);
       case 'library': return this.fromLibrary(Number(a.index), a.libraryId);
+      case 'timeline': return this.setTimeline(Number(a.index), a.timeline, a.by);
       case 'load-show': {
         this.stop();
         this.setShow(a.show);

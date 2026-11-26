@@ -521,6 +521,117 @@ test('demo: each phase gets its own transport and loss, inside its own time wind
   assert.equal(c.net.cfg.lossPct, 0);
 });
 
+// ---------------------------------------------------------------- AI Show Director
+const director = await import('../src/director.js');
+const micSong = show.songs.find((x) => x.id === 'mic-drop-remix');
+const fireSong = show.songs.find((x) => x.id === 'fire-fya-mashup');
+const hooligan = show.songs[0];
+
+test('director: engine is rule-based unless ANTHROPIC_API_KEY is set', () => {
+  assert.equal(director.engineInfo({}).engine, 'rule-based');
+  assert.equal(director.engineInfo({ ANTHROPIC_API_KEY: 'x' }).engine, 'claude');
+  assert.equal(director.engineInfo({ ANTHROPIC_API_KEY: 'x' }).model, 'claude-opus-5-5');
+});
+
+test('director: rule-based designs pass the validator for every song (no repair needed)', () => {
+  for (const song of [...show.songs, ...library.songs]) {
+    const sheet = director.ruleBasedCueSheet(song);
+    const v = director.validateCueSheet(song, sheet, show.palette);
+    assert.deepEqual(v.problems, [], song.title);
+  }
+});
+
+test('director: the validator catches bad sheets (order, foreign colour, cuts, spacing, no-BPM pulses)', () => {
+  const bad = { cues: [
+    { at: 5, color: 'red', pattern: 'ALL', param: 0, pulse: true, intensity: 1, fadeMs: 400 },      // not at 0; red before green
+    { at: 5.4, color: 'pink', pattern: 'WAVE', param: 99999, pulse: true, intensity: 1, fadeMs: 0 }, // too close, foreign, bad param, hard cut
+    { at: 30, color: 'green', pattern: 'NOPE', param: 0, pulse: true, intensity: 2, fadeMs: 300 },
+  ] };
+  const codes = new Set(director.validateCueSheet(micSong, bad, show.palette).problems.map((p) => p.code));
+  for (const c of ['start', 'spacing', 'color-not-in-song', 'param', 'hard-cut', 'pattern', 'intensity', 'color-order']) assert.ok(codes.has(c), `expected ${c}`);
+  const noBeat = { cues: [{ at: 0, color: 'red', pattern: 'SPLIT', param: 0, pulse: true, intensity: 1, fadeMs: 400 }] };
+  const nb = new Set(director.validateCueSheet(hooligan, noBeat, show.palette).problems.map((p) => p.code));
+  assert.ok(nb.has('pulse-no-beat') && nb.has('alternating-no-beat') && nb.has('color-missing'));
+});
+
+test('director: the flash-rate check catches a heartbeat that would make 4 flashes per second', () => {
+  // FIRE: 100 BPM, pulse every beat (600 ms) + a second pulse 340 ms later -> 0, 340, 600, 940 ms in one second
+  const sheet = { cues: [{ at: 0, color: 'red', pattern: 'HEARTBEAT', param: 340, pulse: true, intensity: 1, fadeMs: 300 }] };
+  const v = director.validateCueSheet(fireSong, sheet, show.palette);
+  assert.ok(v.problems.some((p) => p.code === 'flash-rate'), JSON.stringify(v.problems));
+  const fixed = director.repairCueSheet(fireSong, sheet, show.palette);
+  assert.deepEqual(director.validateCueSheet(fireSong, fixed.sheet, show.palette).problems, []);
+  assert.ok(fixed.fixes.some((f) => f.includes('flash limit')));
+});
+
+test('director: repair turns the bad sheet into a valid one', () => {
+  const bad = { cues: [
+    { at: 5, color: 'red', pattern: 'ALL', param: 0, pulse: true, intensity: 1, fadeMs: 400 },
+    { at: 5.4, color: 'pink', pattern: 'WAVE', param: 99999, pulse: true, intensity: 1, fadeMs: 0 },
+    { at: 30, color: 'green', pattern: 'NOPE', param: 0, pulse: true, intensity: 2, fadeMs: 300 },
+  ] };
+  const r = director.repairCueSheet(micSong, bad, show.palette);
+  assert.deepEqual(director.validateCueSheet(micSong, r.sheet, show.palette).problems, []);
+  assert.ok(r.fixes.length >= 3);
+});
+
+function fakeClaude(responses) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+    const r = responses[Math.min(calls.length - 1, responses.length - 1)];
+    return { ok: r.status === 200, status: r.status, json: async () => r.body };
+  };
+  return { calls, fetchImpl };
+}
+const claudeReply = (cues, notes = 'test design') => ({ status: 200, body: {
+  model: 'claude-opus-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 },
+  content: [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'text', text: JSON.stringify({ notes, cues }) }],
+} });
+
+test('director (mock API): request shape, then a revision round when the validator finds problems', async () => {
+  const good = director.ruleBasedCueSheet(micSong).cues.map((q) => ({ ...q, reason: q.reason }));
+  const withCut = good.map((q, i) => (i === 3 ? { ...q, fadeMs: 0, color: 'red' } : q));
+  const { calls, fetchImpl } = fakeClaude([claudeReply(withCut), claudeReply(good)]);
+  const r = await director.directCueSheet(micSong, show.palette, { env: { ANTHROPIC_API_KEY: 'test-key' }, fetchImpl });
+  assert.equal(r.engine, 'claude');
+  assert.equal(r.valid, true);
+  assert.equal(r.rounds.length, 2);
+  assert.ok(r.rounds[0].problems.length > 0 && r.rounds[1].problems.length === 0);
+  const first = calls[0];
+  assert.equal(first.url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(first.headers['x-api-key'], 'test-key');
+  assert.equal(first.headers['anthropic-version'], '2026-10-21');
+  assert.equal(first.headers['anthropic-beta'], 'server-side-fallback-2026-07-01');
+  assert.equal(first.body.model, 'claude-opus-5-5');
+  assert.equal(first.body.fallbacks, 'default');
+  assert.equal(first.body.output_config.effort, 'medium');
+  assert.equal(first.body.output_config.format.type, 'json_schema');
+  assert.deepEqual(first.body.output_config.format.schema.properties.cues.items.properties.color.enum, ['green', 'red', 'golden']);
+  // round 2 resends the full assistant turn (thinking block included) plus the validator's findings
+  const second = calls[1].body.messages;
+  assert.equal(second.length, 3);
+  assert.equal(second[1].role, 'assistant');
+  assert.equal(second[1].content[0].type, 'thinking');
+  assert.match(second[2].content, /validator found these problems/);
+});
+
+test('director (mock API): auth error or refusal falls back to rule-based, and says so', async () => {
+  for (const reply of [{ status: 401, body: { error: { message: 'invalid x-api-key' } } }, { status: 200, body: { stop_reason: 'refusal', content: [] } }]) {
+    const { fetchImpl } = fakeClaude([reply]);
+    const r = await director.directCueSheet(micSong, show.palette, { env: { ANTHROPIC_API_KEY: 'bad' }, fetchImpl });
+    assert.equal(r.requestedEngine, 'claude');
+    assert.equal(r.engine, 'rule-based');
+    assert.ok(r.fellBack && /401|refusal/.test(r.fellBack), r.fellBack);
+    assert.equal(r.valid, true);
+  }
+  // without a key the API is never called, even if fetch is available
+  const { calls, fetchImpl } = fakeClaude([claudeReply([])]);
+  const r = await director.directCueSheet(micSong, show.palette, { env: {}, fetchImpl });
+  assert.equal(calls.length, 0);
+  assert.equal(r.engine, 'rule-based');
+});
+
 // ---------------------------------------------------------------- runner
 let pass = 0;
 let fail = 0;
