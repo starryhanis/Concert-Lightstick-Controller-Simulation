@@ -590,7 +590,7 @@ export class StadiumView {
     let R = r * L; let G = g * L; let B = b * L;
     if (L > 0.82) {
       const w = (L - 0.82) * 1.6;
-      R += (255 - R) * w * 0.5; G += (255 - G) * w * 0.5; B += (255 - B) * w * 0.5;
+      R += (255 - R) * w * 0.25; G += (255 - G) * w * 0.25; B += (255 - B) * w * 0.25;
     }
     return (0xff000000 | (Math.min(255, B) << 16) | (Math.min(255, G) << 8) | Math.min(255, R)) >>> 0;
   }
@@ -611,10 +611,11 @@ export class StadiumView {
     ctx.drawImage(this.staticLayer, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
     ctx.imageSmoothingEnabled = true;
-    ctx.globalAlpha = 0.9;
+    // Glow strength: enough for a soft halo, not so much that additive blending pushes every
+    // channel to 255 (at 0.9 + 0.9 + 0.7 a green pulse washed out to near-white; see AI_LOG M7).
+    ctx.globalAlpha = 0.6;
     ctx.drawImage(this.blur[2].c, 0, 0, W, H);
-    ctx.drawImage(this.blur[2].c, 0, 0, W, H);
-    ctx.globalAlpha = 0.7;
+    ctx.globalAlpha = 0.4;
     ctx.drawImage(this.blur[1].c, 0, 0, W, H);
     ctx.globalAlpha = 1;
     ctx.drawImage(this.dots, 0, 0);
