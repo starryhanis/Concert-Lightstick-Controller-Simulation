@@ -464,7 +464,15 @@ if (isMain(import.meta.url)) {
   });
   conductor.on('warn', (w) => console.warn(`[conductor] ${w}`));
   conductor.on('gateway', (g) => { if (g.state === 'offline') console.log(`[conductor] section ${g.sectionId} offline (${g.reason})`); });
-  await conductor.start();
+  // A port that is already taken almost always means the app is already running somewhere.
+  const portHelp = (e, what) => {
+    if (e.code !== 'EADDRINUSE') throw e;
+    console.error(`\n[conductor] ${what} port ${e.port} is already in use.`);
+    console.error('  Is the lightstick app already running in another terminal? Stop it there with Ctrl+C.');
+    console.error('  Or start this copy on other ports, e.g.:  node start.js --http 3001   (conductor: --tcp-port 7710 --udp-port 7711)\n');
+    process.exit(1);
+  };
+  await conductor.start().catch((e) => portHelp(e, e.syscall === 'bind' ? 'UDP' : 'TCP control'));
   const a = conductor.addresses();
   const st = conductor.stadium;
   console.log('[conductor] ready');
@@ -496,7 +504,7 @@ if (isMain(import.meta.url)) {
     const { startWebServer } = await import('./web.js');
     const { DemoRunner } = await import('./demo.js');
     const demo = new DemoRunner(conductor, player);
-    const web = await startWebServer(conductor, { port: args.http, player, demo });
+    const web = await startWebServer(conductor, { port: args.http, player, demo }).catch((e) => portHelp(e, 'Web (HTTP)'));
     console.log(`  HTTP + SSE    http://localhost:${web.port}`);
   }
   if (args.metronome > 0) {

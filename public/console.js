@@ -57,6 +57,7 @@ export function initConsole(ctx) {
   function renderSetlist() {
     const sh = state.show;
     if (!sh) return;
+    $('#unsaved').hidden = !sh.dirty;
     const p = state.player || {};
     const key = `${sh.version}:${p.index}:${p.status}`;
     if (key === setlistKey) return;

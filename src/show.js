@@ -290,6 +290,7 @@ export class ShowPlayer extends EventEmitter {
     if (!v.ok) throw Object.assign(new Error(`invalid show: ${v.errors.slice(0, 3).join('; ')}`), { errors: v.errors });
     this.show = clone(show);
     this.version++;
+    this.dirty = false; // edits since the show was loaded or last saved
     if (this.index >= this.show.songs.length) this.index = 0;
     if (!silent) this.emitShow();
   }
@@ -303,6 +304,7 @@ export class ShowPlayer extends EventEmitter {
     if (!v.ok) throw Object.assign(new Error(v.errors[0]), { errors: v.errors });
     this.show = draft;
     this.version++;
+    this.dirty = true;
     if (index === this.index) {
       const tl = songTimeline(this.song());
       this.cueIdx = cueIndexAt(tl, this.position());
@@ -460,7 +462,14 @@ export class ShowPlayer extends EventEmitter {
   }
 
   emitPlayer() { this.emit('player', this.playerState()); }
-  emitShow() { this.emit('show', { ...this.show, version: this.version }); }
+  emitShow() { this.emit('show', { ...this.show, version: this.version, dirty: this.dirty }); }
+
+  /** The show was downloaded with "Save": nothing unsaved any more. */
+  markSaved() {
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.emitShow();
+  }
 
   /** POST /api/show { action, ... } */
   command(action, a = {}) {

@@ -153,7 +153,7 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
         res.write('retry: 1500\n\n'); // browser auto-reconnects after 1.5 s if the conductor goes away
         clients.add(res);
         sendEvent(res, 'hello', {
-          show: player ? { ...player.show, version: player.version } : null,
+          show: player ? { ...player.show, version: player.version, dirty: player.dirty } : null,
           library: player ? player.library : null,
           player: player ? player.playerState() : null,
           demo: demo ? demo.state() : null,
@@ -166,8 +166,8 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
       }
       if (req.method === 'GET' && url.pathname === '/api/show') {
         if (!player) return sendJson(res, 404, { error: 'no show loaded' });
-        const { version, ...show } = { ...player.show, version: player.version };
-        const body = JSON.stringify(show, null, 2);
+        const body = JSON.stringify(player.show, null, 2);
+        player.markSaved();
         res.writeHead(200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="lightstick-show.json"' });
         return res.end(body);
       }

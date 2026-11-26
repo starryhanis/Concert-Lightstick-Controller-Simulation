@@ -15,6 +15,11 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, sleep } from './src/cli.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const nodeMajor = Number(process.versions.node.split('.')[0]);
+if (nodeMajor < 18) {
+  console.error(`[start] This project needs Node.js 18 or newer; you have ${process.version}. Install a newer Node from nodejs.org.`);
+  process.exit(1);
+}
 const args = parseArgs(process.argv.slice(2), { sections: 60, floor: 6, gatewayProcs: 1, http: 3000, open: true, transport: 'udp', classic: false, sticks: 200 });
 const children = [];
 let shuttingDown = false;
@@ -52,6 +57,23 @@ process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
 // classic mode: one gateway per lightstick (default 200), to compare with section gateways
+// Already running? Then just open the running copy instead of crashing on busy ports.
+{
+  const url = `http://localhost:${args.http}`;
+  try {
+    const s = await (await fetch(`${url}/api/status`, { signal: AbortSignal.timeout(800) })).json();
+    if (s?.metrics?.gateways) {
+      console.log(`[start] The lightstick app is already running at ${url} (${s.metrics.gateways.ready}/${s.metrics.gateways.total} gateways).`);
+      console.log('[start] Opening it instead of starting a second copy. To restart, press Ctrl+C in the terminal where it runs, then npm start again.');
+      if (args.open) {
+        const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
+        spawn(opener, process.platform === 'win32' ? ['/c', 'start', '', url] : [url], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+      }
+      process.exit(0);
+    }
+  } catch { /* nothing running there: good, start normally */ }
+}
+
 const common = args.classic
   ? ['--classic', '--sticks', String(args.sticks)]
   : ['--sections', String(args.sections), '--floor', String(args.floor)];
@@ -68,16 +90,21 @@ for (let p = 0; p < procs; p++) {
   run(procs > 1 ? `gateways-${p + 1}` : 'gateways', 'src/gateway.js', [...common, '--only', `${from}-${to}`]);
 }
 
-// Wait until the web server answers, then open the browser.
+// Wait until the web server answers AND the gateways have joined, then open the browser
+// (so the page never shows a misleading "no gateways" warning during start-up).
 const url = `http://localhost:${args.http}`;
-for (let i = 0; i < 50; i++) {
+let ready = false;
+for (let i = 0; i < 75 && !shuttingDown; i++) {
   try {
-    const r = await fetch(`${url}/api/status`);
-    if (r.ok) break;
+    const s = await (await fetch(`${url}/api/status`)).json();
+    if (s.metrics.gateways.ready === s.metrics.gateways.total) { ready = true; break; }
   } catch { /* not up yet */ }
   await sleep(200);
 }
-console.log(`[start] open ${url}   (Ctrl+C stops everything)`);
+if (shuttingDown) await new Promise(() => {}); // a child failed and we are exiting; don't print "open"
+console.log(ready
+  ? `[start] Ready: open ${url}   (keep this terminal open; Ctrl+C stops everything)`
+  : `[start] Open ${url}. Some gateways are still connecting; they keep retrying.   (Ctrl+C stops everything)`);
 if (args.open) {
   const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
   const openArgs = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
