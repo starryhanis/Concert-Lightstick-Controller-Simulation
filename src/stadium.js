@@ -143,6 +143,44 @@ function floorAllowed(x, y) {
   return true;
 }
 
+/** Convex hull (monotone chain) of a section's seats, used to outline floor sections. */
+function convexHull(seats, start, end) {
+  const pts = [];
+  for (let i = start; i < end; i++) pts.push([seats.x[i], seats.y[i]]);
+  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  if (pts.length < 3) return pts;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper = [];
+  for (let k = pts.length - 1; k >= 0; k--) {
+    const p = pts[k];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+/** Polygon around a section (metres): a ring segment for bowl tiers, a hull for the floor. */
+function sectionOutline(s, seats) {
+  const r1 = (v) => Math.round(v * 10) / 10;
+  if (s.tier === 0) return convexHull(seats, s.start, s.end).map(([x, y]) => [r1(x), r1(y)]);
+  const band = BANDS[s.tier - 1];
+  const steps = 10;
+  const pts = [];
+  const at = (u, d) => {
+    const phi = u * 2 * Math.PI - Math.PI / 2;
+    const r = seRadius(INNER.a + d, INNER.b + d, SUPER_N, phi);
+    return [r1(r * Math.cos(phi)), r1(r * Math.sin(phi))];
+  };
+  for (let k = 0; k <= steps; k++) pts.push(at(s.uStart + ((s.uEnd - s.uStart) * k) / steps, band.from));
+  for (let k = steps; k >= 0; k--) pts.push(at(s.uStart + ((s.uEnd - s.uStart) * k) / steps, band.to));
+  return pts;
+}
+
 // ---------------------------------------------------------------------------
 // Options
 // ---------------------------------------------------------------------------
@@ -360,6 +398,7 @@ export function buildStadium(options = {}) {
     s.cy = s.seats ? cy / s.seats : 0;
     s.rMin = s.seats ? rMin : 0;
     s.rMax = rMax;
+    s.outline = sectionOutline(s, seats);
   }
 
   // ---- drawing geometry for the UI -------------------------------------------

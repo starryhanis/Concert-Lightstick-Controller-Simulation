@@ -92,9 +92,13 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
       conductor.setNet({ lossPct: b.lossPct, latencyMs: b.latencyMs, jitterMs: b.jitterMs });
       return conductor.state();
     },
-    cue: (b) => conductor.fire(b, { pulse: !!b.pulse, manual: true, blackout: !!b.blackout }),
+    // one-off cue (e.g. a manual flash), does not change the current look
+    cue: (b) => conductor.fire({ ...conductor.look, ...b }, { pulse: !!b.pulse, manual: true, blackout: !!b.blackout }),
+    // change the current look (colour, pattern, blackout ...)
+    look: (b) => { conductor.setLook(b.look || {}, { fire: b.fire !== false }); return conductor.state(); },
     metronome: (b) => {
-      if (b.bpm > 0) conductor.startMetronome(Number(b.bpm), b.look || {}); else conductor.stopMetronome();
+      const bpm = Number(b.bpm);
+      if (bpm >= 30 && bpm <= 300) conductor.startMetronome(bpm, b.look); else conductor.stopMetronome();
       return conductor.state();
     },
     config: (b) => { conductor.setConfig(b); return conductor.state(); },

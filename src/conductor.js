@@ -37,6 +37,7 @@ export const DEFAULTS = Object.freeze({
   heartbeatMs: 1000,
   heartbeatTimeoutMs: 3500,
   joinTimeoutMs: 3000,
+  idleRefreshMs: 0,    // >0: re-send the current look when nothing was sent for this long (soft state)
 });
 
 export class Conductor extends EventEmitter {
@@ -57,6 +58,9 @@ export class Conductor extends EventEmitter {
     this.watchSection = 0; // the packet log follows this one section, to keep the log readable
     this.udpSendErrors = 0;
     this.lastCue = null;
+    this.lastFireAt = 0;
+    // The look the crowd should show right now. Starts with the red pre-show state.
+    this.look = { color: '#e53935', pattern: 'ALL', param: 0, intensity: 0.55, fadeMs: 1500, blackout: false };
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -88,12 +92,22 @@ export class Conductor extends EventEmitter {
 
     this.heartbeatTimer = setInterval(() => this.heartbeat(), this.opts.heartbeatMs);
     this.sweepTimer = setInterval(() => this.metrics.sweep(nowMs()), 250);
+    if (this.opts.idleRefreshMs > 0) {
+      // Soft state: UDP cues can be lost, so when nothing else is being sent we repeat the
+      // current look. A section that missed a colour change (or just reconnected) catches up.
+      this.refreshTimer = setInterval(() => {
+        if (!this.metronome && this.gateways.size && Date.now() - this.lastFireAt >= this.opts.idleRefreshMs) {
+          this.fire(this.look, { blackout: this.look.blackout, refresh: true });
+        }
+      }, 250);
+    }
     return this;
   }
 
   async stop() {
     clearInterval(this.heartbeatTimer);
     clearInterval(this.sweepTimer);
+    clearInterval(this.refreshTimer);
     this.stopMetronome();
     for (const c of this.conns) c.sock.destroy();
     await new Promise((r) => (this.server ? this.server.close(() => r()) : r()));
@@ -279,6 +293,7 @@ export class Conductor extends EventEmitter {
     return {
       transport: this.transport, ...this.net.get(), config: this.config, watchSection: this.watchSection,
       seq: this.seq, onTimeMs: ON_TIME_MS, metronome: this.metronome ? { bpm: this.metronome.bpm, div: this.metronome.div } : null,
+      look: this.look,
     };
   }
 
@@ -288,8 +303,10 @@ export class Conductor extends EventEmitter {
    * @param {object} look  { color, pattern, param, intensity, fadeMs, song }
    * @param {object} o     { pulse, manual, blackout }
    */
-  fire(look, { pulse = false, manual = false, blackout = false } = {}) {
+  fire(look, { pulse = false, manual = false, blackout = false, refresh = false } = {}) {
     const now = nowMs();
+    this.lastFireAt = Date.now();
+    if (blackout) pulse = false;
     let flags = 0;
     if (pulse) flags |= FLAG.PULSE;
     if (manual) flags |= FLAG.MANUAL;
@@ -317,7 +334,7 @@ export class Conductor extends EventEmitter {
       for (const c of ready) this.sendTcpCue(c, cue, line);
     }
     this.lastCue = cue;
-    this.emit('cue', { cue, transport: this.transport, gateways: ready.length, hex });
+    this.emit('cue', { cue, transport: this.transport, gateways: ready.length, hex, refresh });
     return cue;
   }
 
@@ -386,15 +403,16 @@ export class Conductor extends EventEmitter {
    * Fire a cue on every beat; pulse only on safe beats (half-time above 140 BPM,
    * never more than 3 flashes/s). The full song player arrives in a later milestone.
    */
-  startMetronome(bpm, look = {}) {
+  startMetronome(bpm, look) {
     this.stopMetronome();
+    if (look) this.setLook(look, { fire: false });
     const div = beatDivision(bpm, { reduceFlashing: this.config.reduceFlashing });
     const interval = 60000 / bpm;
     const t0 = performance.now() + 20;
     let k = 0;
     const tick = () => {
       this.beat = (this.beat + 1) & 0xffff;
-      this.fire(look, { pulse: div > 0 && k % div === 0 });
+      this.fire(this.look, { pulse: div > 0 && k % div === 0, blackout: this.look.blackout });
       k++;
       // schedule against the absolute beat grid so timer errors do not add up
       this.metronome.timer = setTimeout(tick, Math.max(0, t0 + k * interval - performance.now()));
@@ -404,8 +422,23 @@ export class Conductor extends EventEmitter {
   }
 
   stopMetronome() {
+    const was = !!this.metronome;
     if (this.metronome) clearTimeout(this.metronome.timer);
     this.metronome = null;
+    if (was) this.emit('state', this.state());
+  }
+
+  /**
+   * Change the current look (colour, pattern, ...). With the beat clock running the next
+   * beat picks it up; otherwise it is sent right away as a hold (fade, no flash).
+   */
+  setLook(look, { fire = true } = {}) {
+    const next = { ...this.look, ...look };
+    normalizeCue({ ...next, seq: 0, sentAt: 0 }); // throws on a bad colour or pattern
+    this.look = next;
+    if (fire && !this.metronome) this.fire(this.look, { blackout: this.look.blackout });
+    this.emit('state', this.state());
+    return this.look;
   }
 }
 
@@ -413,11 +446,12 @@ export class Conductor extends EventEmitter {
 if (isMain(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2), {
     sections: DEFAULTS.sections, floor: DEFAULTS.floor, transport: 'udp', loss: 0, latency: 0, jitter: 0,
-    tcpPort: DEFAULTS.tcpPort, udpPort: DEFAULTS.udpPort, http: 3000, metronome: 0, web: true,
+    tcpPort: DEFAULTS.tcpPort, udpPort: DEFAULTS.udpPort, http: 3000, metronome: 0, web: true, refresh: 2000,
   });
   const conductor = new Conductor({
     sections: args.sections, floor: args.floor, transport: args.transport, lossPct: args.loss,
     latencyMs: args.latency, jitterMs: args.jitter, tcpPort: args.tcpPort, udpPort: args.udpPort,
+    idleRefreshMs: args.refresh,
   });
   conductor.on('warn', (w) => console.warn(`[conductor] ${w}`));
   conductor.on('gateway', (g) => { if (g.state === 'offline') console.log(`[conductor] section ${g.sectionId} offline (${g.reason})`); });

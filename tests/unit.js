@@ -140,6 +140,24 @@ test('stadium: deterministic and configurable (40 and 90 sections, no floor)', (
   assert.equal(noFloor.sections.length, 60);
 });
 
+test('stadium: every section has an outline polygon that contains its centre', () => {
+  // ray-casting point-in-polygon
+  const inside = ([px, py], poly) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i]; const [xj, yj] = poly[j];
+      if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  for (const sec of S.sections) {
+    assert.ok(sec.outline.length >= 3, `${sec.code} outline`);
+    // a seat in the middle of the section's index range is inside its outline
+    const mid = sec.start + (sec.seats >> 1);
+    assert.ok(inside([S.seats.x[mid], S.seats.y[mid]], sec.outline), `${sec.code}: seat not inside outline`);
+  }
+});
+
 // ---------------------------------------------------------------- patterns
 test('patterns: every pattern gives a valid onset for every seat', () => {
   for (const name of PATTERNS) {

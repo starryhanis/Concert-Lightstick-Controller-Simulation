@@ -3,7 +3,7 @@
 > Fan-made educational simulation. Not affiliated with HYBE, BIGHIT MUSIC or BTS.
 > No logos, album art, photos, audio or lyrics are included. All visuals are original.
 
-**Status:** work in progress (Computer Networks, Assignment 4). M2 done: the conductor and 60 section gateways talk over real TCP and UDP sockets, with simulated loss and a comparison benchmark. The stadium view UI (M3) is next.
+**Status:** work in progress (Computer Networks, Assignment 4). M3 done: live stadium view in the browser (87,423 glowing lightsticks, zoom/pan, section inspector) driven by the gateways' real delivery reports. The show console (M4) is next.
 
 ## The problem
 
@@ -58,6 +58,25 @@ Why gateways instead of one socket per seat: real venues drive seat zones throug
 | **TCP** | The segment "needs a retransmission". The conductor waits a retransmission timeout (RTO) of 200 ms, doubling on every retry (200, 400, 800 ... capped at 6.4 s), before the real `socket.write()`. TCP delivers in order, so every later cue to that gateway waits behind it (**head-of-line blocking**). |
 
 Latency and jitter (base delay plus a random extra) can be added to both. Only cue messages are subject to simulated loss. Control messages are sent immediately.
+
+## Stadium view (browser)
+
+Open `http://localhost:3000` after `npm start`. The map is an **approximate, original** top-down drawing: three tiers, the standing floor, the centre stage and four catwalks.
+
+- **What you see is what the gateways reported, not what the conductor intended.** A section changes only when its gateway reports "I applied cue N" over TCP. A lost UDP datagram therefore really leaves that section dim for that beat, and a late TCP cue really pulses out of rhythm.
+- **Hover or click a section** to see its gateway state, round-trip time, on-time/late/missed counts, gaps seen, and a plain-language reason for its last problem. A section inspector list does the same for keyboard users.
+- **Controls (temporary, until the show console in M4):** colour swatches with names and keys 1-9, patterns, a beat clock (85/100/120/170 BPM), Flash once, Blackout (B), UDP/TCP (T), and simulated loss/latency/jitter.
+- **Zoom and pan:** mouse wheel or pinch, drag, double-click to reset. On the focused map: arrow keys, `+`, `-`, `0`.
+- **Soft state:** when nothing else is being sent, the conductor repeats the current look every 2 s. A section that missed a colour change, or a gateway that just reconnected, catches up without any retransmission.
+
+How it draws 87,000 dots at 60 fps without a library:
+
+1. Seat-to-pixel positions are computed only when you zoom, pan or resize.
+2. Each frame writes every visible seat straight into one `ImageData` pixel buffer. There are no per-dot draw calls, and the same pixels are overwritten every frame, so nothing needs clearing.
+3. Sections where every seat does the same thing (pattern ALL) are computed once per section instead of once per seat.
+4. The glow is the dot image halved three times and added back on top, scaled up. It is cheap and works in every browser (no canvas blur filter).
+
+Measured in the Claude desktop app's built-in Chromium browser on an M2 Pro (Retina, 1754 x 1209 canvas, 87,423 dots, WAVE pattern at 170 BPM): **about 6.3 ms to colour the seats + 0.7 ms to compose = about 7 ms per frame**, against a 16.7 ms budget for 60 fps. A zoom/pan step costs about 13 ms more for that frame.
 
 ## UDP cue packet, version 1 (28 bytes, big-endian / network byte order)
 
@@ -170,6 +189,7 @@ Capture on the loopback interface (`lo0` on macOS). Display filters:
 - Everything runs on one machine (localhost). Packet loss, latency and TCP retransmission are **simulated** at the application level, because loopback never loses packets. Real TCP retransmits inside the kernel and also has fast retransmit and congestion control, which are not modelled.
 - In TCP mode, only cue messages go through the simulated retransmission queue. Control messages are sent immediately, so a heartbeat can overtake a delayed cue, which real TCP would not allow.
 - Lateness is measured with one shared clock, which only works because all processes run on the same machine. Across machines you would need clock synchronisation (NTP/PTP).
+- The browser UI was tested only in the Claude desktop app's built-in (Chromium-based) browser. Safari and Firefox are not verified yet. It uses ES modules, `EventSource`, `<dialog>`, `ResizeObserver` and canvas 2D, which all current browsers support.
 - Cues are sent as one unicast datagram per gateway. A real venue might use multicast or broadcast, which would send one packet for all sections.
 
 ## License

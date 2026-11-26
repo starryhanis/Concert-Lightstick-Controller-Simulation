@@ -3,86 +3,139 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Conductor Status</title>
-<style>
-  :root { color-scheme: dark; --bg: #0b0d14; --panel: #151a26; --text: #e8ebf3; --muted: #9aa3b8; --ok: #3ddc84; --warn: #ffb020; --bad: #ff5370; }
-  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); }
-  main { max-width: 960px; margin: 0 auto; padding: 16px; }
-  h1 { font-size: 18px; margin: 0 0 4px; }
-  .muted { color: var(--muted); }
-  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 12px 0; }
-  .card { background: var(--panel); border-radius: 8px; padding: 10px 14px; min-width: 120px; }
-  .card b { display: block; font-size: 20px; }
-  button, select, input { font: inherit; }
-  button { background: #2a3350; color: var(--text); border: 1px solid #3b4670; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
-  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; }
-  .sec { padding: 4px; border-radius: 4px; font-size: 11px; text-align: center; background: #222; }
-  #banner { display: none; background: var(--bad); color: #000; padding: 8px 12px; border-radius: 6px; }
-  footer { margin-top: 24px; font-size: 12px; color: var(--muted); }
-</style>
+<meta name="color-scheme" content="dark">
+<title>Lightstick Show Controller</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d16'/%3E%3Ccircle cx='16' cy='11' r='7' fill='%239b59ff'/%3E%3Crect x='14' y='17' width='4' height='11' rx='2' fill='%23c9cfe8'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<main>
-  <h1>Conductor status (temporary M2 page)</h1>
-  <p class="muted">The stadium view replaces this page in M3. Loss and latency here are simulated.</p>
-  <div id="banner" role="alert">Conductor offline, reconnecting...</div>
-  <div class="row">
-    <div class="card">Gateways ready<b id="gw">-</b></div>
-    <div class="card">Cues sent<b id="cues">-</b></div>
-    <div class="card">On time<b id="ontime">-</b></div>
-    <div class="card">Late<b id="late">-</b></div>
-    <div class="card">Missed<b id="missed">-</b></div>
-    <div class="card">UDP packets/s<b id="pps">-</b></div>
+<a class="skip-link" href="#controls">Skip to controls</a>
+
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="11" r="7" fill="var(--accent)"/><rect x="14" y="17" width="4" height="11" rx="2" fill="#c9cfe8"/></svg>
+    <div>
+      <h1>Lightstick Show Controller</h1>
+      <p class="sub">Bukit Jalil National Stadium, Kuala Lumpur · <span class="tag">approximate seat model</span></p>
+    </div>
   </div>
-  <div class="row">
-    <label>Cue transport
-      <select id="transport"><option value="udp">UDP</option><option value="tcp">TCP</option></select>
-    </label>
-    <label>Simulated loss <input id="loss" type="range" min="0" max="50" value="0"> <span id="lossv">0%</span></label>
-    <button id="metro">Start 85 BPM metronome</button>
-    <button id="reset">Reset metrics</button>
+  <div class="status" aria-live="polite">
+    <span class="pill" id="conn-pill" data-state="connecting"><span class="dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span></span>
+    <span class="pill" id="gw-pill"><span class="dot" aria-hidden="true"></span><span id="gw-text">Gateways –/–</span></span>
+    <span class="pill" id="net-pill"><span id="net-text">Cues via –</span></span>
   </div>
-  <h2 class="muted" style="font-size:14px">Sections (green = on time, amber = late, red = missed or offline)</h2>
-  <div id="grid"></div>
-  <footer>Fan-made educational simulation. Not affiliated with HYBE, BIGHIT MUSIC or BTS.</footer>
+</header>
+
+<div id="banner" class="banner" role="alert" hidden></div>
+
+<main class="layout">
+  <section class="stage-panel" aria-labelledby="stage-title">
+    <h2 id="stage-title" class="visually-hidden">Stadium view</h2>
+    <div class="canvas-wrap" id="canvas-wrap">
+      <canvas id="stadium" tabindex="0" role="img"
+        aria-label="Top-down view of the stadium crowd. Use the arrow keys to pan, plus and minus to zoom, 0 to reset. Use the section inspector to read section details."></canvas>
+      <div class="view-tools" role="group" aria-label="Zoom">
+        <button type="button" class="icon-btn" id="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" class="icon-btn" id="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" class="icon-btn" id="zoom-reset" aria-label="Reset view">⟲</button>
+      </div>
+      <div class="map-note"><span aria-hidden="true">N ↑</span> Approximate, original seat map · scroll to zoom, drag to pan, click a section</div>
+      <div id="perf" class="perf" aria-hidden="true"></div>
+      <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+      <div id="empty" class="empty-state">
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="empty-text">Connecting to the conductor…</p>
+      </div>
+    </div>
+    <div class="nowbar" aria-live="off">
+      <div class="now-item">
+        <span class="label">Now</span>
+        <span class="swatch" id="now-swatch" aria-hidden="true"></span>
+        <span id="now-text">–</span>
+      </div>
+      <div class="now-item"><span class="label">Last cue</span><span id="cue-text">–</span></div>
+      <div class="now-item"><span class="label">Delivery</span><span id="delivery-text">–</span></div>
+    </div>
+  </section>
+
+  <aside class="side" id="controls" aria-label="Controls">
+    <section class="card" aria-labelledby="look-title">
+      <h2 id="look-title">Look</h2>
+      <p class="hint">Pick a colour and a pattern. With the beat running, the next beat uses it.</p>
+      <div class="swatches" id="swatches" role="group" aria-label="Colour"></div>
+      <div class="patterns" id="patterns" role="group" aria-label="Pattern"></div>
+      <div class="row">
+        <button type="button" class="btn" id="flash-btn">Flash once</button>
+        <button type="button" class="btn danger" id="blackout-btn" aria-pressed="false">Blackout</button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="beat-title">
+      <h2 id="beat-title">Beat</h2>
+      <div class="row">
+        <label for="bpm">Tempo</label>
+        <select id="bpm">
+          <option value="85">85 BPM</option>
+          <option value="100">100 BPM</option>
+          <option value="120">120 BPM</option>
+          <option value="170" selected>170 BPM (pulses at half-time)</option>
+        </select>
+        <button type="button" class="btn primary" id="beat-btn" aria-pressed="false">Start beat</button>
+      </div>
+      <label class="switch"><input type="checkbox" id="reduce" aria-label="Reduce flashing"> <span>Reduce flashing</span></label>
+      <p class="hint">Never more than 3 flashes per second. Fast songs pulse at half-time.</p>
+    </section>
+
+    <section class="card" aria-labelledby="net-title">
+      <h2 id="net-title">Network <span class="tag">simulated</span></h2>
+      <div class="seg" role="radiogroup" aria-label="Cue transport">
+        <label><input type="radio" name="transport" value="udp" checked> <span>UDP</span></label>
+        <label><input type="radio" name="transport" value="tcp"> <span>TCP</span></label>
+      </div>
+      <div class="slider">
+        <label for="loss">Packet loss</label>
+        <input type="range" id="loss" min="0" max="50" step="1" value="0" aria-describedby="loss-out">
+        <output id="loss-out" for="loss">0%</output>
+      </div>
+      <div class="slider">
+        <label for="latency">Latency</label>
+        <input type="range" id="latency" min="0" max="300" step="5" value="0" aria-describedby="latency-out">
+        <output id="latency-out" for="latency">0 ms</output>
+      </div>
+      <div class="slider">
+        <label for="jitter">Jitter</label>
+        <input type="range" id="jitter" min="0" max="200" step="5" value="0" aria-describedby="jitter-out">
+        <output id="jitter-out" for="jitter">0 ms</output>
+      </div>
+      <p class="hint">Localhost never loses packets, so loss is simulated at the conductor. UDP: the datagram is not sent. TCP: 200 ms retransmission timeout, doubling, and later cues wait behind it.</p>
+    </section>
+
+    <section class="card" aria-labelledby="sec-title">
+      <h2 id="sec-title">Section inspector</h2>
+      <label for="sec-select" class="visually-hidden">Section</label>
+      <select id="sec-select"><option value="-1">Choose a section…</option></select>
+      <div id="sec-info" class="sec-info" aria-live="polite"><p class="hint">Click a section on the map or choose one here.</p></div>
+    </section>
+  </aside>
 </main>
-<script type="module">
-const $ = (id) => document.getElementById(id);
-const post = (cmd, body) => fetch(`/api/${cmd}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-let metroOn = false;
-const es = new EventSource('/events');
-es.onopen = () => { $('banner').style.display = 'none'; };
-es.onerror = () => { $('banner').style.display = 'block'; };
-es.addEventListener('hello', (e) => {
-  const h = JSON.parse(e.data);
-  $('transport').value = h.state.transport;
-  $('loss').value = h.state.lossPct; $('lossv').textContent = `${h.state.lossPct}%`;
-  metroOn = !!h.state.metronome; $('metro').textContent = metroOn ? 'Stop metronome' : 'Start 85 BPM metronome';
-});
-es.addEventListener('metrics', (e) => {
-  const m = JSON.parse(e.data);
-  const pct = (v) => (v == null ? '-' : `${v.toFixed(1)}%`);
-  $('gw').textContent = `${m.gateways.ready}/${m.gateways.total}`;
-  $('cues').textContent = m.totals.cues;
-  $('ontime').textContent = pct(m.totals.onTimePct);
-  $('late').textContent = pct(m.totals.latePct);
-  $('missed').textContent = pct(m.totals.missedPct);
-  $('pps').textContent = m.rates.udpPackets;
-  $('grid').innerHTML = m.sections.map((s) => {
-    const last = s.recent.slice(-1);
-    const bg = s.state !== 'ready' ? 'var(--bad)' : last === '2' ? 'var(--bad)' : last === '1' ? 'var(--warn)' : 'var(--ok)';
-    return `<div class="sec" style="background:${bg};color:#000" title="${s.code}: ${s.onTime} on time, ${s.late} late, ${s.missed} missed">${s.code}</div>`;
-  }).join('');
-});
-$('transport').onchange = (e) => post('net', { transport: e.target.value });
-$('loss').oninput = (e) => { $('lossv').textContent = `${e.target.value}%`; post('net', { lossPct: Number(e.target.value) }); };
-$('metro').onclick = async () => {
-  metroOn = !metroOn;
-  await post('metronome', metroOn ? { bpm: 85, look: { color: '#43a047', pattern: 'ALL', fadeMs: 450 } } : { bpm: 0 });
-  $('metro').textContent = metroOn ? 'Stop metronome' : 'Start 85 BPM metronome';
-};
-$('reset').onclick = () => post('metrics/reset', {});
-</script>
+
+<footer class="footer">
+  <p>Fan-made educational simulation. Not affiliated with HYBE, BIGHIT MUSIC or BTS. No logos, photos, audio or lyrics. Seat map approximate; lightstick colours fan-compiled.</p>
+</footer>
+
+<dialog id="safety" aria-labelledby="safety-title" aria-describedby="safety-body">
+  <h2 id="safety-title">Photosensitivity warning</h2>
+  <div id="safety-body">
+    <p>This simulation shows coloured light that pulses in time with music across most of the screen.</p>
+    <p>Flashes are limited to <strong>3 per second</strong> (WCAG 2.3.1) and fade smoothly, but some people may still be affected. If you have photosensitive epilepsy, or feel unwell, stop and look away.</p>
+    <p class="hint">You can change this any time with the <strong>Reduce flashing</strong> switch.</p>
+  </div>
+  <div class="row end">
+    <button type="button" class="btn" id="safety-reduced">Continue with reduced flashing</button>
+    <button type="button" class="btn primary" id="safety-ok">Continue</button>
+  </div>
+</dialog>
+
+<script type="module" src="/app.js"></script>
 </body>
 </html>

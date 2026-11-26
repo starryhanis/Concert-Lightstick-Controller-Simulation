@@ -78,3 +78,41 @@ Each entry records: my prompt, what the AI did, what failed, how it was fixed, a
 **Result (`node test.js`, 170 cues/min, 60 gateways):** UDP at 30% loss: 69.6% on time, 30.4% missed, 0% late. TCP at 30% loss: 0% missed, 43.8% late (p95 2.6 s). Full table in the README.
 
 **One thing I learned:** *(draft, rewrite in my own words)* TCP never loses data, but it turns a loss into a delay. Because it delivers in order, every later cue to that section waits too (head-of-line blocking). For a light show a late cue is as bad as a lost one, so cues go over UDP and only the things that must arrive go over TCP.
+
+---
+
+## M3: Stadium view in the browser (Thu 26 Nov 2026)
+
+**My prompt:** "Yes, start M3"
+
+**What the AI did:**
+- `public/stadium-view.js`: canvas renderer for 87,423 lightsticks. Seat-to-pixel positions are computed once per zoom/pan. Each frame writes every seat into one `ImageData` buffer. The glow is the image halved three times and added back on top. Zoom (wheel, pinch, buttons, keys), pan, hover tooltip and click-to-select use a spatial grid for hit testing.
+- The view draws what the **gateways reported** (FLASH reports over TCP, relayed by SSE), not what the conductor sent. It runs the same pattern and safety code as the gateways (third flash-limiter layer).
+- `public/index.html`, `styles.css`, `app.js`:
+  - Dark original theme, header status pills, "Now" bar, section inspector, temporary quick controls (colours with names, patterns, beat, flash, blackout, UDP/TCP, loss/latency/jitter).
+  - First-load photosensitivity warning. Offline banner with automatic reconnect. Responsive down to tablet.
+  - Keys 1-9 / B / T.
+- Conductor: a "current look" (starts with the red pre-show state) and a **soft-state refresh**: the look is re-sent every 2 s when nothing else is sent, so a section that missed a UDP colour change catches up without retransmission.
+- Stadium model: an outline polygon per section (for the hover highlight), plus a unit test that each section's seats are inside it.
+
+**Checked in the built-in browser (Chromium):**
+- Green WAVE at 170 BPM renders. 30% UDP loss gives a patchwork of dim sections. TCP mode at 30% loss showed 59.7% on time / 40% late.
+- Tooltip shows RTT, counts and the cause. The `T` shortcut works.
+- Tablet layout at 820 px works.
+- After a server restart the page reconnects without reloading.
+- No new console errors on normal loads.
+- Frame cost about 7 ms (6.3 ms seats + 0.7 ms compose) on a 1754 x 1209 Retina canvas. Real fps could not be measured because the browser pane was hidden (throttled to about 1 fps).
+
+**What failed:**
+1. **Seats fell back to the idle colour during a WAVE.** The AI copied a small region of the real canvas pixels at 2x and saw blue-grey "idle" seats in the upper-left of the bowl while everything should be green. The renderer remembered only 4 cues per section. At 170 BPM a cue lands every 353 ms, but the wave takes 1,400 ms to sweep round, so for seats late in the sweep none of the 4 remembered cues had "reached" them yet.
+2. **Colour swatch buttons had no accessible name** in the accessibility tree (`button [ref_33]`), and pattern buttons were announced by their long tooltip text. A screen reader would have said "button, button, button".
+3. While the conductor was down, the browser's built-in `EventSource` retried every 1.5 s forever and logged an error each time (hundreds of console errors from an old tab).
+4. The AI's own timing call failed once (`offs` undefined) because the hidden pane had not drawn a frame yet. This was a test-harness mistake, not an app bug.
+
+**How it was fixed:**
+1. Ring of 8 cues per section, plus a fallback: if no remembered cue has reached a seat yet, show the oldest one settled instead of idle. Verified by colouring 12,513 sampled seats directly: 0 idle seats. Frame cost went from 4.1 to 6.3 ms, still well under 16.7 ms.
+2. Explicit `aria-label`s: "Green (key 5)", "Wave pattern", "Reduce flashing". Colour is never the only signal (names are always shown).
+3. The page now closes the `EventSource` on error and reconnects itself with exponential backoff (1 s, 2 s, 4 s, up to 10 s). It made 4 attempts in 8 s of downtime, then reconnected by itself when the server came back.
+4. Measure only after the view is built (`rebuild()` first).
+
+**One thing I learned:** *(draft, rewrite in my own words)* Server-Sent Events are just one long HTTP response over one TCP connection. The server keeps writing `event:` / `data:` lines with a blank line between messages, which is framing again, like our JSON lines. Browsers cannot open raw TCP or UDP sockets, so this HTTP bridge is how the UI sees what the gateways report.
