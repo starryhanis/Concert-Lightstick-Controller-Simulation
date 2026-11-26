@@ -455,12 +455,12 @@ if (isMain(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2), {
     sections: DEFAULTS.sections, floor: DEFAULTS.floor, transport: 'udp', loss: 0, latency: 0, jitter: 0,
     tcpPort: DEFAULTS.tcpPort, udpPort: DEFAULTS.udpPort, http: 3000, metronome: 0, web: true, refresh: 2000,
-    classic: false, sticks: 200,
+    classic: false, sticks: 200, udpBase: DEFAULTS.udpBasePort,
   });
   const conductor = new Conductor({
     sections: args.sections, floor: args.floor, transport: args.transport, lossPct: args.loss,
     latencyMs: args.latency, jitterMs: args.jitter, tcpPort: args.tcpPort, udpPort: args.udpPort,
-    idleRefreshMs: args.refresh, classic: !!args.classic, sticks: args.sticks,
+    idleRefreshMs: args.refresh, classic: !!args.classic, sticks: args.sticks, udpBasePort: args.udpBase,
   });
   conductor.on('warn', (w) => console.warn(`[conductor] ${w}`));
   conductor.on('gateway', (g) => { if (g.state === 'offline') console.log(`[conductor] section ${g.sectionId} offline (${g.reason})`); });
@@ -469,7 +469,7 @@ if (isMain(import.meta.url)) {
     if (e.code !== 'EADDRINUSE') throw e;
     console.error(`\n[conductor] ${what} port ${e.port} is already in use.`);
     console.error('  Is the lightstick app already running in another terminal? Stop it there with Ctrl+C.');
-    console.error('  Or start this copy on other ports, e.g.:  node start.js --http 3001   (conductor: --tcp-port 7710 --udp-port 7711)\n');
+    console.error('  Or run a second copy on other ports:  node start.js --http 3001 --tcp-port 7710 --udp-port 7711 --udp-base 42000\n');
     process.exit(1);
   };
   await conductor.start().catch((e) => portHelp(e, e.syscall === 'bind' ? 'UDP' : 'TCP control'));

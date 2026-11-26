@@ -521,6 +521,34 @@ test('demo: each phase gets its own transport and loss, inside its own time wind
   assert.equal(c.net.cfg.lossPct, 0);
 });
 
+test('show player: the music clock re-anchors the show (sync), small drift is ignored', async () => {
+  const p = new ShowPlayer(fakeConductor(), show, library);
+  p.load(show.songs.findIndex((x) => x.id === 'mic-drop-remix'));
+  assert.deepEqual(p.sync(10), { drift: 0 }, 'not playing: sync does nothing');
+  p.play();
+  await new Promise((r) => setTimeout(r, 200));
+  const before = p.position();
+  assert.ok(Math.abs(p.sync(before + 0.01).drift) <= 30);
+  assert.ok(Math.abs(p.position() - before) < 0.05, 'tiny drift: show clock untouched');
+  const r = p.sync(before + 2);
+  assert.ok(r.drift > 1900 && r.drift < 2100, `drift ${r.drift}`);
+  assert.ok(Math.abs(p.position() - (before + 2)) < 0.05, 'show clock now follows the music');
+  p.dispose();
+});
+
+test('tap tempo near a known BPM keeps the BPM and only lines the beats up', () => {
+  const p = new ShowPlayer(fakeConductor(), show, library);
+  const mic = show.songs.findIndex((x) => x.id === 'mic-drop-remix');
+  p.load(mic);
+  const r = p.tap(168, 0); // a human tap: 1.2% off
+  assert.deepEqual([r.bpm, r.kept], [170, true]);
+  assert.equal(p.show.songs[mic].bpm, 170);
+  assert.equal(typeof p.show.songs[mic].beatOffset, 'number');
+  const far = p.tap(120, 0); // clearly a different tempo: take it
+  assert.deepEqual([far.bpm, far.kept], [120, false]);
+  p.dispose();
+});
+
 // ---------------------------------------------------------------- AI Show Director
 const director = await import('../src/director.js');
 const micSong = show.songs.find((x) => x.id === 'mic-drop-remix');

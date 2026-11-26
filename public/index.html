@@ -38,12 +38,13 @@
   <!-- ============================================================ setlist -->
   <aside class="setlist card" aria-labelledby="setlist-title">
     <div class="setlist-head">
-      <h2 id="setlist-title">Setlist <span id="unsaved" class="badge unverified" hidden title="Edits live in the conductor's memory until you press Save. Restarting the app reloads data/setlist.json.">● unsaved edits</span></h2>
+      <h2 id="setlist-title">Setlist</h2>
       <div class="row">
         <button type="button" class="btn small" id="save-show" title="Download the show (colours, tempos, timelines) as a JSON file">Save</button>
         <label class="btn small file-btn" title="Load a show JSON file">Load<input type="file" id="load-show" accept="application/json,.json"></label>
       </div>
     </div>
+    <p id="unsaved" class="unsaved-note" role="status" hidden>● Unsaved edits: press <strong>Save</strong> to keep them. Restarting the app reloads the original setlist.</p>
     <p class="hint">Colours are fan-compiled from other tour dates and may differ by night. The Kuala Lumpur setlist is unknown until the show.</p>
     <div id="setlist" class="setlist-body"><p class="hint">Loading setlist…</p></div>
   </aside>
@@ -159,6 +160,32 @@
       </div>
       <p class="hint" id="flash-hint">Flash pulses at most 2.5 times per second while held (key F).</p>
       <label class="switch"><input type="checkbox" id="reduce" aria-label="Reduce flashing"> <span>Reduce flashing</span></label>
+    </section>
+
+    <section class="card" aria-labelledby="music-title">
+      <h2 id="music-title">Music <span class="tag">your own file</span></h2>
+      <p class="hint">Play your own audio file as the show's clock. It stays on this computer: never uploaded, never saved in the project.</p>
+      <div class="row">
+        <label class="btn small file-btn">Load music file…<input type="file" id="music-file" accept="audio/*,.mp3,.m4a,.wav,.ogg"></label>
+        <button type="button" class="btn small" id="music-unload" hidden>Remove</button>
+      </div>
+      <p id="music-status" class="small" aria-live="polite">No music loaded.</p>
+      <div class="slider" id="music-link-row" hidden>
+        <label for="music-link">Song</label>
+        <select id="music-link"></select>
+        <span></span>
+      </div>
+      <div class="slider" id="music-delay-row" hidden>
+        <label for="music-delay">Delay lights</label>
+        <input type="range" id="music-delay" min="-2000" max="2000" step="10" value="0" aria-describedby="music-tip">
+        <output id="music-delay-out" for="music-delay">0 ms</output>
+      </div>
+      <div class="slider" id="music-vol-row" hidden>
+        <label for="music-vol">Volume</label>
+        <input type="range" id="music-vol" min="0" max="100" step="5" value="80">
+        <output id="music-vol-out" for="music-vol">80%</output>
+      </div>
+      <p class="hint" id="music-tip" hidden>Press Play to start lights and music together. To line the beats up, click <strong>Tap tempo</strong> along with the music. With Bluetooth speakers, delay the lights by about 150-250 ms.</p>
     </section>
 
     <!-- ======================= Network Lab (hidden in Show mode) ======================= -->

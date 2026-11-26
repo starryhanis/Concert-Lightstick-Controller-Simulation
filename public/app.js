@@ -8,6 +8,7 @@ import { initLab } from './lab.js';
 import { initDemo } from './demo-ui.js';
 import { initTour } from './tour.js';
 import { initDirector } from './director-ui.js';
+import { initAudio } from './audio-ui.js';
 import { nowMs } from '/src/protocol.js';
 import { PATTERNS, PATTERN_INFO } from '/src/patterns.js';
 import { TIER_NAMES } from '/src/stadium.js';
@@ -221,6 +222,7 @@ setMode(store.get('ls.mode') || 'show');
 const demoUi = initDemo({ $, esc, post, setMode, showBanner });
 const tour = initTour({ $, store });
 initDirector({ $, esc, state, call });
+const music = initAudio({ $, esc, state, call, post, showBanner });
 
 // ------------------------------------------------------------------ section inspector + tooltip
 function sectionDetails(id) {
@@ -349,7 +351,7 @@ function connect() {
   es.addEventListener('metrics', (e) => { state.metrics = JSON.parse(e.data); renderMetrics(); lab.onMetrics(state.metrics); });
   es.addEventListener('packets', (e) => lab.onPackets(JSON.parse(e.data)));
   es.addEventListener('demo', (e) => demoUi.onDemo(JSON.parse(e.data)));
-  es.addEventListener('show', (e) => { state.show = JSON.parse(e.data); consoleUi.renderShow(); });
+  es.addEventListener('show', (e) => { state.show = JSON.parse(e.data); consoleUi.renderShow(); music.onShow(); });
   es.addEventListener('player', (e) => setPlayer(JSON.parse(e.data)));
   es.addEventListener('cue', (e) => {
     const c = JSON.parse(e.data);
@@ -386,6 +388,7 @@ function setPlayer(p) {
   state.player = p;
   consoleUi.renderPlayer();
   renderPads();
+  music.onPlayer();
 }
 
 // ------------------------------------------------------------------ first-run safety warning + help
@@ -413,12 +416,14 @@ $('#help-demo').onclick = () => { help.close(); post('demo', { action: 'start' }
 
 // ------------------------------------------------------------------ keyboard shortcuts
 const anyDialogOpen = () => [...document.querySelectorAll('dialog')].some((d) => d.open);
-const isTyping = (el) => el.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName);
+// Only fields you type into turn the shortcuts off. After dragging a slider, Space still plays/pauses.
+const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'url', 'password', 'tel', 'date', 'time']);
+const isTyping = (el) => el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && TEXT_INPUTS.has(el.type));
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || anyDialogOpen() || isTyping(e.target)) return;
   const k = e.key;
   // Space on a focused button keeps its normal meaning (press the button)
-  if (k === ' ' && e.target.tagName === 'BUTTON') return;
+  if (k === ' ' && (e.target.tagName === 'BUTTON' || e.target.type === 'checkbox' || e.target.type === 'radio')) return;
   if (e.repeat && k !== 'f' && k !== 'F') return;
   if (k === ' ') showCmd('toggle');
   else if (/^[1-9]$/.test(k)) swatchBox.children[Number(k) - 1]?.click();
@@ -444,6 +449,6 @@ document.addEventListener('click', (e) => {
   if (b && e.detail > 0 && !b.closest('dialog') && !b.classList.contains('cue-mark') && !b.classList.contains('song')) b.blur();
 });
 
-window.lightstick = { view, state }; // handy for debugging in the browser console
+window.lightstick = { view, state, music }; // handy for debugging in the browser console
 safetyGate();
 connect();

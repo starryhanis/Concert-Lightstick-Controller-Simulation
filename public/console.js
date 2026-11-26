@@ -317,7 +317,10 @@ export function initConsole(ctx) {
     const bpm = Math.round((60000 / median) * 10) / 10;
     $('#tap-out').textContent = `${bpm} BPM (${taps.length} taps)`;
     clearTimeout(tapTimer);
-    tapTimer = setTimeout(() => showCmd('tap', { bpm, msAgo: performance.now() - taps[taps.length - 1] }), 350);
+    tapTimer = setTimeout(async () => {
+      const r = await showCmd('tap', { bpm, msAgo: performance.now() - taps[taps.length - 1] });
+      if (r?.kept) $('#tap-out').textContent = `beats lined up with your taps (kept ${r.bpm} BPM)`;
+    }, 350);
   };
 
   // ================================================================ song editor

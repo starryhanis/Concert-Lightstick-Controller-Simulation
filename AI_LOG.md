@@ -280,7 +280,7 @@ Each entry records: my prompt, what the AI did, what failed, how it was fixed, a
 
 - **Done:** every mandatory part of the brief. Real TCP + UDP sockets in the backend (60 section gateways, 1 TCP + 1 UDP socket each). Simulated loss, latency and jitter, with UDP/TCP switching. Stadium view, show console, live pads, Network Lab, demo mode, safety limits, onboarding, accessibility, classic mode, benchmark, Wireshark dissector, README, demo script and this log.
 - **Tests:** 40 unit tests, the `node test.js` benchmark with 6 PASS/FAIL checks (stadium and classic mode), plus browser checks in every UI milestone.
-- **Not done (optional, from the cut list):** audio as master clock, fan view. (The AI Show Director was added afterwards; see the next entry.)
+- **Not done (optional, from the cut list):** fan view. (The AI Show Director and music as the master clock were added afterwards; see the entries below.)
 - **Still for me to do:** put my name in `LICENSE`, take Wireshark GUI screenshots, rewrite the "One thing I learned" drafts in my own words, record the demo (DEMO_SCRIPT.md), push to GitHub.
 
 ---
@@ -319,3 +319,45 @@ Each entry records: my prompt, what the AI did, what failed, how it was fixed, a
 2. Unit tests feed the validator deliberately bad sheets: foreign colour, wrong colour order, hard cut, cues 0.4 s apart, bad parameter, unknown pattern, pulses and alternating patterns without a BPM, and a heartbeat that makes 4 flashes per second. They check that each problem is reported and that repair fixes it.
 
 **One thing I learned:** *(draft, rewrite in my own words)* An AI that designs something safety-relevant needs a checker it cannot talk its way past: here every design, from Claude or from the rules, goes through the same validator, and the server checks again before applying. The AI is useful for the creative part; the rules guard the limits.
+
+---
+
+## Extras: smoother start-up, user guide, your own music as the master clock (Thu 26 Nov 2026)
+
+**My prompts:** "if im being honest idk what you did but can you explain to me one by one on how to use the system? also is there anything that needs to be changed to ensure smooth system?", then "can you put this song in the system?" with the path to my own MIC Drop MP3.
+
+**What the AI did:**
+- **Tested what a first-time user would hit.** Starting the app twice crashed with an `EADDRINUSE` stack trace, *and* it first printed "open http://localhost:3000" because it found the old copy's web server.
+- **Fixed start-up:**
+  - a second `npm start` now opens the running copy
+  - a busy port prints what to do
+  - the browser opens only after all 60 gateways have joined (no false "no gateways" warning)
+  - a Node version check
+  - `start.js` can pass the TCP/UDP ports, so two copies can run side by side
+- **"● Unsaved edits" note** in the setlist: the conductor tracks edits since the last load or Save.
+- **USER_GUIDE.md:** a step-by-step guide with a troubleshooting table.
+- **My MP3:** the AI did **not** copy it into the project. My brief says no audio in the project, and the file must stay on my computer. Instead it built the optional "music as master clock" feature: a Music card loads the file in the browser only (in memory, never uploaded), links it to the song by file name, and sets the song length to the file's (5:08 for my MP3, read with `afinfo`). The music follows Play/Pause/GO/Stop, and while both play the browser reports the music position every 0.5 s and the conductor re-anchors its clock if they drift more than 30 ms. There is a "Delay lights" slider for speaker lag, and tap tempo near a known BPM now only lines the beats up instead of changing the BPM.
+
+**Checked:**
+- Start / second start / busy port, all on the command line.
+- In the browser, on a separate test copy (my own running copy was left alone), with a generated 40 s, 170 BPM click track loaded through the same code as the file picker:
+  - it was linked to MIC Drop by name and the length was set to 0:40
+  - lights and music were 2 ms apart after 4 s and 7 s, and still 2 ms apart after a GO jump
+  - with a 200 ms delay the lights ran 203 ms behind
+  - Space paused and resumed both
+- 2 new unit tests (49 total).
+- **Not checked:** my actual MP3 in the browser. The test browser cannot use the macOS file picker, so I need to load it myself.
+
+**What failed:**
+1. The double-start crash and misleading "open" message (above).
+2. After dragging a slider, **Space no longer played or paused**: every `<input>` counted as "typing", so the shortcuts were off.
+3. The new unsaved badge squeezed Save/Load out of the setlist header.
+4. The Music card first sat above the live pads, pushing them out of view during a show.
+
+**How it was fixed:**
+1. Described above.
+2. Only text-entry fields switch shortcuts off; on buttons, checkboxes and radios Space keeps its normal meaning.
+3. The note moved to its own line under the header.
+4. The Music card now sits under the pads.
+
+**One thing I learned:** *(draft, rewrite in my own words)* Two clocks always drift, so one must be the master. Here the music is the master and the show clock is corrected every half second, the same idea as NTP correcting a computer's clock against a time server. Testing as a first-time user found problems that the code tests could not.

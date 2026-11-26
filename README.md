@@ -13,7 +13,7 @@ Computer Networks, Assignment 4 ("Build something" with Agentic AI). Node.js 18+
 
 ```bash
 npm start          # conductor + 60 gateways (separate processes), opens http://localhost:3000
-npm test           # 47 unit tests
+npm test           # 49 unit tests
 node test.js       # UDP vs TCP benchmark, 0% and 30% loss (about 90 s; --quick for about 30 s)
 npm run classic    # classic mode: 200 lightsticks, each with its own gateway
 ```
@@ -199,6 +199,16 @@ Shortcuts: `Space` play/pause, `G` GO, `N`/`P` next/previous song, `S` stop, `1`
 
 ![Demo summary card](docs/screenshots/demo-summary.png)
 
+### Music as the master clock (optional, your own file)
+
+The **Music** card (right column) plays **your own audio file** with the show. The file is never part of this project. It is opened in the browser from your own disk, played from memory, and never uploaded to the conductor or saved anywhere, so no audio is ever in the repository (`*.mp3`, `*.wav`, … are also git-ignored).
+
+1. **Load music file…** and pick the file. It is linked to the song whose title appears in the file name (e.g. "…MIC Drop (Steve Aoki Remix)…" → MIC Drop), or you choose the song.
+2. The song's length is set to the file's length, so the show and the music end together (an unsaved edit: press Save to keep it).
+3. Press **Play** as usual. The music follows the transport (Play, Pause, GO, Stop, clicking the timeline).
+4. While both play, the browser reports the music's exact position every 0.5 s. The conductor re-anchors its show clock to it whenever they drift apart by more than 30 ms, so **the beats follow the music**. Measured in the browser: lights and music 2 ms apart, before and after a GO jump.
+5. **Delay lights** (-2 to +2 s) shifts the lights against the music, e.g. about 150-250 ms for Bluetooth speakers. **Tap tempo** along with the music lines the beat grid up; near a known BPM it keeps the BPM and only moves the beats.
+
 ### AI Show Director (optional)
 
 **AI Director…** (next to Edit song) designs a cue sheet for the current song from its BPM, structure and colours. It then **checks** the sheet and **revises** it. Nothing changes until you press **Apply to timeline**.
@@ -289,12 +299,13 @@ The same capture shows a gateway being disconnected on purpose (`POST /api/kick`
 | `src/metrics.js` | on time / late / missed per cue and section, causes, rates |
 | `src/show.js` | show player (master clock), live pads, validated show editing |
 | `src/demo.js` | the 90-second demo script |
+| `public/audio-ui.js` | Music card: your own audio file as the master clock (stays in the browser) |
 | `src/director.js` | AI Show Director: cue-sheet designer, validator and repair (Claude engine optional) |
 | `src/web.js` | HTTP + Server-Sent Events bridge (localhost only, JSON-only POSTs) |
 | `src/stadium.js`, `src/patterns.js`, `src/safety.js`, `src/setlist.js` | stadium model, patterns, flash limiter, setlist validation (all shared with the browser) |
 | `public/` | the browser UI (`stadium-view.js` renderer, `console.js`, `lab.js`, `demo-ui.js`, `tour.js`) |
 | `data/` | setlist and song library |
-| `tests/unit.js` | 47 unit tests (`node:assert`, no framework) |
+| `tests/unit.js` | 49 unit tests (`node:assert`, no framework) |
 | `wireshark/lightstick.lua` | Wireshark dissector for the cue packet |
 | `tools/screenshots.js` | regenerates `docs/screenshots/` with headless Chrome (needs Node 22+) |
 
@@ -319,7 +330,7 @@ The project was built with an AI coding agent (Claude Code) as a pair-programmer
 - **The seat map is approximate and original.** Floor sections are less balanced (about 1.5k-3k places) than bowl sections.
 - **Colours are fan-compiled and some are unverified.** Tempos and lengths are editable; most are unknown or placeholders.
 - The AI Show Director's Claude engine was only tested against a mocked API (no key was available). The rule-based fallback is fully tested.
-- There is no audio: songs follow a clock. Demo numbers vary a little from run to run (random loss), while `node test.js` uses a fixed seed.
+- Without a music file, songs follow the conductor's clock. With one, the music only plays in the browser that loaded it, and you load it again after reloading the page. Tested with a generated 170 BPM click track, because the browser tool used for testing cannot operate the macOS file picker. Demo numbers vary a little from run to run (random loss), while `node test.js` uses a fixed seed.
 - The UI was tested in Chromium (the Claude desktop app's built-in browser and headless Chrome). Safari and Firefox have not been verified.
 
 ## License

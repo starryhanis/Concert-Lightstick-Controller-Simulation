@@ -20,7 +20,10 @@ if (nodeMajor < 18) {
   console.error(`[start] This project needs Node.js 18 or newer; you have ${process.version}. Install a newer Node from nodejs.org.`);
   process.exit(1);
 }
-const args = parseArgs(process.argv.slice(2), { sections: 60, floor: 6, gatewayProcs: 1, http: 3000, open: true, transport: 'udp', classic: false, sticks: 200 });
+const args = parseArgs(process.argv.slice(2), {
+  sections: 60, floor: 6, gatewayProcs: 1, http: 3000, open: true, transport: 'udp', classic: false, sticks: 200,
+  tcpPort: 7700, udpPort: 7701, udpBase: 41000, // change all four to run a second copy next to the first
+});
 const children = [];
 let shuttingDown = false;
 
@@ -78,7 +81,8 @@ const common = args.classic
   ? ['--classic', '--sticks', String(args.sticks)]
   : ['--sections', String(args.sections), '--floor', String(args.floor)];
 const gatewayCount = args.classic ? args.sticks : args.sections;
-run('conductor', 'src/conductor.js', [...common, '--http', String(args.http), '--transport', args.transport]);
+run('conductor', 'src/conductor.js', [...common, '--http', String(args.http), '--transport', args.transport,
+  '--tcp-port', String(args.tcpPort), '--udp-port', String(args.udpPort), '--udp-base', String(args.udpBase)]);
 
 // Split the sections over N gateway processes (default 1 process with all gateways).
 const procs = Math.max(1, Math.min(8, Number(args.gatewayProcs) || 1));
@@ -87,7 +91,7 @@ for (let p = 0; p < procs; p++) {
   const from = p * per;
   const to = Math.min(gatewayCount, from + per) - 1;
   if (from > to) break;
-  run(procs > 1 ? `gateways-${p + 1}` : 'gateways', 'src/gateway.js', [...common, '--only', `${from}-${to}`]);
+  run(procs > 1 ? `gateways-${p + 1}` : 'gateways', 'src/gateway.js', [...common, '--only', `${from}-${to}`, '--port', String(args.tcpPort)]);
 }
 
 // Wait until the web server answers AND the gateways have joined, then open the browser

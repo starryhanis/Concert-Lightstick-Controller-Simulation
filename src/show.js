@@ -197,6 +197,26 @@ export class ShowPlayer extends EventEmitter {
     this.emitPlayer();
   }
 
+  /**
+   * Music as the master clock: the browser that plays the song's audio file reports the
+   * music's position every half second while both are playing, and the show clock is
+   * re-anchored to it if they drift apart by more than 30 ms. (Play, pause and seek still
+   * come from the transport; the browser makes the music follow those.)
+   * @returns {{drift: number}} how far the show was from the music, in ms
+   */
+  sync(t) {
+    if (this.status !== 'playing') return { drift: 0 };
+    const song = this.song();
+    t = Math.min(Math.max(0, Number(t) || 0), song.durationSec - 0.05);
+    const drift = t - this.position();
+    if (Math.abs(drift) > 0.03) {
+      this.startedAt = this.clock() - t;
+      if (drift < 0) this.lastT = t; // went back a little: don't fire those beats twice
+      this.loop();
+    }
+    return { drift: Math.round(drift * 1000) };
+  }
+
   /** The scheduler: process every event up to "now", then sleep until the next one. */
   loop() {
     clearTimeout(this.timer);
@@ -428,11 +448,14 @@ export class ShowPlayer extends EventEmitter {
     bpm = round1(Number(bpm));
     if (!(bpm >= 40 && bpm <= 260)) throw new RangeError('tap tempo must be 40-260 BPM');
     return this.edit(this.index, (song) => {
-      song.bpm = bpm;
-      song.bpmSource = 'tap';
+      // Within 3% of a known tempo, the taps are only used to line the beats up (phase),
+      // because a human tap is less exact than the song's real BPM.
+      const keep = song.bpm && Math.abs(bpm - song.bpm) / song.bpm <= 0.03;
+      if (!keep) { song.bpm = bpm; song.bpmSource = 'tap'; }
       const tapPos = this.position() - Math.max(0, Number(msAgo) || 0) / 1000;
-      const bs = 60 / bpm;
-      song.beatOffset = round1((((tapPos % bs) + bs) % bs) * 1000) / 1000;
+      const bs = 60 / song.bpm;
+      song.beatOffset = Math.round((((tapPos % bs) + bs) % bs) * 1000) / 1000;
+      return { bpm: song.bpm, kept: !!keep };
     });
   }
 
@@ -488,6 +511,7 @@ export class ShowPlayer extends EventEmitter {
       case 'blackout': return this.toggleBlackout();
       case 'flash': return this.flash(!!a.on);
       case 'tap': return this.tap(a.bpm, a.msAgo);
+      case 'sync': return this.sync(a.t);
       case 'song': return this.updateSong(Number(a.index), a.patch || {});
       case 'cue-add': return this.addCue(Number(a.index), a.cue || {});
       case 'cue-update': return this.updateCue(Number(a.index), Number(a.cue), a.patch || {});

@@ -109,6 +109,17 @@ For the **Surprise song** slots, pick a song from the library list.
 - **● unsaved edits** appears next to *Setlist* when you have changed something.
 - Press **Save** (top of the setlist) to download your show as a `.json` file. Press **Load** to bring it back later.
 
+## 6b. Play your own music with the lights
+
+The **Music** card (right column, under the live pads) plays your own audio file in sync with the show. The file stays on your computer: it isn't uploaded and isn't saved in the project.
+
+1. Click **Load music file…** and choose the song file (for example your MIC Drop MP3 from Downloads).
+2. The card shows which song it's linked to; it guesses from the file name. The song's length is set to the file's length. Press **Save** if you want to keep that.
+3. Select that song in the setlist and press **▶ Play** (or Space). Music and lights start together, and pause, GO and Stop move the music too.
+4. **Line up the beats:** while the music plays, click **Tap tempo** 4-8 times exactly on the beat. The pulses then land on the music's beats.
+5. **Bluetooth speakers?** They play a bit late, so move **Delay lights** to about 150-250 ms until the pulses match what you hear.
+6. After reloading the page, load the file again (the browser forgets it, on purpose).
+
 ## 7. AI Show Director (optional)
 
 1. Select a song, then click **AI Director…** (next to *Edit song…*).
@@ -158,7 +169,7 @@ Then a **summary card** compares them with real measured numbers. **Stop demo** 
 | Command | What it does | Time |
 |---|---|---|
 | `npm start` | Starts everything and opens the browser | 1 s |
-| `npm test` | Runs the 47 automatic tests | 3 s |
+| `npm test` | Runs the 49 automatic tests | 3 s |
 | `node test.js` | UDP vs TCP comparison table with PASS/FAIL checks | about 90 s |
 | `node test.js --quick` | Same, faster | about 30 s |
 | `npm run classic` | "Classic mode": 200 lightsticks, each with its own connection (why that doesn't scale) | 1 s |
@@ -189,7 +200,9 @@ lightstick || tcp.port == 7700
 | Red banner **"Conductor offline"** | The program stopped (Terminal closed, or Ctrl+C) | Run `npm start` again. The page reconnects by itself. |
 | **"x of 60 sections are offline"** | Some gateways lost their connection | Wait a few seconds; they reconnect by themselves. If not, restart. |
 | `npm start` says **"already running … opening it"** | You already started it in another Terminal | Nothing; it just opens the running copy. To restart, press Ctrl+C in the other Terminal first. |
-| **"port 3000 is already in use"** | Another program uses that port | Stop that program, or run `node start.js --http 3001` and open http://localhost:3001 |
+| **"port … is already in use"** | Another program (or another copy) uses that port | Stop it, or run a second copy: `node start.js --http 3001 --tcp-port 7710 --udp-port 7711 --udp-base 42000`, then open http://localhost:3001 |
+| Music doesn't start | The browser blocks sound until you click the page once | Click anywhere on the page, then press Play again |
+| Music and lights drift or feel off | Speaker delay, or the beat grid isn't lined up | Adjust **Delay lights**; tap along with **Tap tempo** |
 | Your edits are gone | The app was restarted without saving | Press **Load** and choose your saved `.json` file. Next time, press **Save**. |
 | The stadium is slow or jumpy | Too much running at once | Use Chrome, keep only one tab of the app open, close heavy apps. The small text at the bottom-left of the stadium shows the fps (aim for about 60). |
 | Flashing is uncomfortable | — | Tick **Reduce flashing** (right column), or look away. |
