@@ -245,3 +245,40 @@ Each entry records: my prompt, what the AI did, what failed, how it was fixed, a
 5. Shorter network pill, `?` icon for help (with a full screen-reader label), and the override badge is hidden while the demo runs.
 
 **One thing I learned:** *(draft, rewrite in my own words)* Measuring a network experiment means deciding exactly what you count and when. A cue that "has not arrived yet" is missed for UDP but only late for TCP, and phases need clean boundaries (a resync cue, leaving out the last fraction of a second) or one phase's losses leak into the next one's numbers. A test that runs the script fast is how you prove the timing is right.
+
+---
+
+## M7: Wireshark, screenshots, demo script, final README (Thu 26 Nov 2026)
+
+**My prompts:** "Yes, start M7", and later "Yes, continue M7" (the session hit a usage limit half-way and was resumed).
+
+**What the AI did:**
+- `wireshark/lightstick.lua`: a Wireshark dissector for the 28-byte cue packet (all 12 fields, flags as bits, a summary in the Info column). It is registered on UDP 41000-41399 and also recognises the "LS" magic on any port.
+- A **real capture** on `lo0` of the running app (UDP 0% → UDP 30% → TCP 30% → one gateway disconnected on purpose). tshark with the dissector decoded **1,433 cue packets**. It shows:
+  - cues every ~353 ms with `PULSE` on every second one (the half-time safety rule, visible on the wire)
+  - the reconnect: `FIN`, a new `SYN` / `SYN, ACK`, then `JOIN` → `WELCOME {udpPort: 41005}` → `READY`
+- `tools/screenshots.js`: starts the app on spare ports, drives headless Chrome through the DevTools Protocol (Node's built-in WebSocket, no dependencies), and saves 6 README screenshots. It also gave a real frame-rate reading: 60 fps at ~1.3 ms per frame.
+- `DEMO_SCRIPT.md`: a timed 2-minute script that talks over the built-in demo, plus an optional Wireshark segment and a "what if something goes wrong" list.
+- `README.md` rewritten in a reader's order: quick start, why TCP and UDP, architecture, protocol, results (benchmark, demo, classic), app guide, Wireshark with real output, data sources, safety, structure, agentic process, limitations.
+- **Fresh-clone check:** `git clone` into an empty folder (40 files, no `node_modules`) → `npm test` 40/40 → `npm start` 60/60 gateways in 656 ms → `node test.js --quick` 6/6 PASS. A scan found no personal paths or details in the tracked files.
+
+**What failed:**
+1. The first tshark excerpt printed one line instead of four: `-c 4` limits the packets *read*, not the packets *shown*.
+2. A second excerpt suddenly matched **0** cue packets, after 1,433 a minute earlier. The AI's shell is zsh, which does not split an unquoted `$L` into words, so tshark received `-X lua_script:…` as one broken argument and never loaded the dissector. Comparing the two counts pointed straight at the command line rather than the plugin.
+3. **The screenshots showed a real visual bug:** at the peak of a pulse the crowd washed out to near-white, so "green" barely read as green. The glow was drawn three times with additive blending (0.9 + 0.9 + 0.7), which pushed every colour channel towards 255.
+
+**How it was fixed:**
+1. Use `head` after the filter instead of `-c`.
+2. Pass the tshark arguments directly instead of through a variable.
+3. Glow reduced to 0.6 + 0.4 and the white "hot core" halved. The screenshots were regenerated and checked again: green reads as green, and in the UDP-loss demo screenshot the sections that missed a pulse are clearly darker red blocks.
+
+**One thing I learned:** *(draft, rewrite in my own words)* Wireshark shows the design decisions on the wire: the spacing between cue datagrams is the tempo, the PULSE bit on every second one is the safety rule, and a TCP reconnect is a visible FIN, SYN, SYN-ACK followed by the JOIN/WELCOME/READY exchange. Seeing my own protocol decoded by a real tool made the byte layout concrete.
+
+---
+
+## Final state (end of Thu 26 Nov 2026)
+
+- **Done:** every mandatory part of the brief. Real TCP + UDP sockets in the backend (60 section gateways, 1 TCP + 1 UDP socket each). Simulated loss, latency and jitter, with UDP/TCP switching. Stadium view, show console, live pads, Network Lab, demo mode, safety limits, onboarding, accessibility, classic mode, benchmark, Wireshark dissector, README, demo script and this log.
+- **Tests:** 40 unit tests, the `node test.js` benchmark with 6 PASS/FAIL checks (stadium and classic mode), plus browser checks in every UI milestone.
+- **Not done (optional, from the cut list):** AI Show Director, audio as master clock, fan view.
+- **Still for me to do:** put my name in `LICENSE`, take Wireshark GUI screenshots, rewrite the "One thing I learned" drafts in my own words, record the demo (DEMO_SCRIPT.md), push to GitHub.
