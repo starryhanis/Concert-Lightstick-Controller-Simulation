@@ -18,7 +18,7 @@ node test.js       # UDP vs TCP benchmark, 0% and 30% loss (about 90 s; --quick 
 npm run classic    # classic mode: 200 lightsticks, each with its own gateway
 ```
 
-In the app, press **▶ Run demo** for the 90-second UDP vs TCP comparison, or `?` for keyboard shortcuts. The demo is scripted in [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
+New here? Read the **[step-by-step user guide](USER_GUIDE.md)**. In the app, press **▶ Run demo** for the 90-second UDP vs TCP comparison, or `?` for keyboard shortcuts. The demo is scripted in [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
 
 Run the pieces separately (e.g. in two terminals). The gateways keep retrying until the conductor is up, so start order does not matter:
 
