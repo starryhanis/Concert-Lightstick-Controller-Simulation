@@ -116,3 +116,49 @@ Each entry records: my prompt, what the AI did, what failed, how it was fixed, a
 4. Measure only after the view is built (`rebuild()` first).
 
 **One thing I learned:** *(draft, rewrite in my own words)* Server-Sent Events are just one long HTTP response over one TCP connection. The server keeps writing `event:` / `data:` lines with a blank line between messages, which is framing again, like our JSON lines. Browsers cannot open raw TCP or UDP sockets, so this HTTP bridge is how the UI sees what the gateways report.
+
+---
+
+## M4: Show console, timeline editor, live pads (Thu 26 Nov 2026)
+
+**My prompt:** "Yes, start M4"
+
+**What the AI did:**
+- `src/show.js` (`ShowPlayer`): the conductor's master clock for the setlist.
+  - Real-time song position. The timeline cues change the look. With a BPM there is one cue per beat, and it pulses only on safe beats.
+  - GO, next/prev, seek, live override and release, blackout, hold-to-flash at a safe rate (auto-stops after 8 s if the release is lost).
+  - Tap tempo with beat-phase alignment.
+  - Every edit is applied to a copy, the whole show is validated, and only then accepted.
+  - `songEvents()` is a pure function, so the beat/cue schedule is unit-tested.
+- Conductor loads `data/setlist.json` + `data/library.json` on start (or `--show file.json`) and refuses an invalid show with readable errors.
+- Browser (`public/console.js` + `app.js`):
+  - Three-column layout: setlist with act headers, colour strips, BPM and Unverified/Review/Surprise badges; stadium + Now/Next + transport + timeline; live pads.
+  - Timeline editor: click to add, drag to move, keyboard nudge/delete, cue editor.
+  - Song editor dialog (colours, source, BPM, half-time, length, notes, structure, re-spread, library for surprise slots), tap tempo, save/load JSON, help overlay, shortcuts.
+- 4 new unit tests (36 in total): beat/cue schedule, real-clock playback with half-time pulses, override/release, validated edits, library and tap tempo.
+
+**Checked in the built-in browser:**
+- Double-click MIC Drop plays it (170 BPM, half-time). GO jumps intro → verse. The Blue pad overrides the song (the blue wave sweeps over green, LIVE OVERRIDE badge) and R releases it.
+- Lane click adds a cue at 2:28. Dragging moves it to 2:51 (re-sorted, still selected). ← nudges it to 2:50, Delete removes it.
+- Song editor saves a new length (4:05). The surprise slot takes "Dope" from the library (stays Unverified). 5 taps at 500 ms gave 119.5 BPM.
+- Save downloads the JSON. Loading an invalid file is refused (400); loading the saved file works.
+- Space plays/pauses. Holding F gave 3 flash cues 401 ms and 403 ms apart and stopped on release.
+- Tablet layout has no sideways scrolling. No script errors.
+
+**What failed:**
+1. A new unit test failed: it expected beat pulses during MIC Drop's intro. The intro is a hold section by design, so the test was wrong, not the player.
+2. **Layout:** the Delivery text in the Now/Next bar shrank into a narrow column 9 lines tall (`flex: 1` has a 0 basis). That squeezed the stadium and pushed the timeline over the footer.
+3. **Page 260 px taller than the screen.** The AI first guessed the setlist rows (wrong). It then listed every element below the fold that no scroll box clips, and found a visually-hidden `position: absolute` label escaping its scroll container because no ancestor was positioned.
+4. **"Surprise song from library" showed for normal songs.** The element had the `hidden` attribute, but a `display: grid` CSS rule overrode it.
+5. **Song editor "Save" silently did nothing.** The section start inputs had `step="0.5"`, but the generated starts are at 0.1 s resolution (16.7, 47.6 ...). The browser's built-in validation blocked the submit, and its message bubble was scrolled out of view.
+6. The `?` shortcut could not be tested with the AI's browser tool: it sends key events with an empty `key` value.
+
+**How it was fixed:**
+1. The test now jumps to the first section that pulses. The player was right.
+2. Now/Next items get a real flex basis and single-line ellipsis text. On short screens the page scrolls instead of overlapping.
+3. Cards, the side panel and toggle labels are now positioning parents. The page height is exactly 800 px at 1280 x 800.
+4. A global `[hidden] { display: none !important; }`, so `hidden` always wins.
+5. `step="0.1"`, plus the dialog now shows the browser's validation message itself ("Length (m:ss): Please match the format requested."). Re-tested: invalid length shows the message; a valid save works.
+6. Verified with a dispatched real `KeyboardEvent('keydown', { key: '?' })`: help opens. Added a Shift+/ fallback. This was a tool limitation, not an app bug.
+
+**One thing I learned:** *(draft, rewrite in my own words)* The browser never talks to the gateways directly. Every button is an HTTP POST to the conductor, and the conductor, one process with one clock, decides what goes out over UDP or TCP. One master clock on the server is what keeps 60 gateways (and every open browser) in sync.

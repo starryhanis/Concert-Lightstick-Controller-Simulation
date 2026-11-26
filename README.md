@@ -3,7 +3,7 @@
 > Fan-made educational simulation. Not affiliated with HYBE, BIGHIT MUSIC or BTS.
 > No logos, album art, photos, audio or lyrics are included. All visuals are original.
 
-**Status:** work in progress (Computer Networks, Assignment 4). M3 done: live stadium view in the browser (87,423 glowing lightsticks, zoom/pan, section inspector) driven by the gateways' real delivery reports. The show console (M4) is next.
+**Status:** work in progress (Computer Networks, Assignment 4). M4 done: show console with setlist, transport, timeline editor, song editor, live pads, tap tempo, save/load and keyboard shortcuts. The Network Lab (M5) is next.
 
 ## The problem
 
@@ -65,7 +65,7 @@ Open `http://localhost:3000` after `npm start`. The map is an **approximate, ori
 
 - **What you see is what the gateways reported, not what the conductor intended.** A section changes only when its gateway reports "I applied cue N" over TCP. A lost UDP datagram therefore really leaves that section dim for that beat, and a late TCP cue really pulses out of rhythm.
 - **Hover or click a section** to see its gateway state, round-trip time, on-time/late/missed counts, gaps seen, and a plain-language reason for its last problem. A section inspector list does the same for keyboard users.
-- **Controls (temporary, until the show console in M4):** colour swatches with names and keys 1-9, patterns, a beat clock (85/100/120/170 BPM), Flash once, Blackout (B), UDP/TCP (T), and simulated loss/latency/jitter.
+- **Live pads** (right column) override the song colours: colour swatches with names (keys 1-9), patterns, Hold to flash (F), Blackout (B), Back to song colours (R).
 - **Zoom and pan:** mouse wheel or pinch, drag, double-click to reset. On the focused map: arrow keys, `+`, `-`, `0`.
 - **Soft state:** when nothing else is being sent, the conductor repeats the current look every 2 s. A section that missed a colour change, or a gateway that just reconnected, catches up without any retransmission.
 
@@ -77,6 +77,26 @@ How it draws 87,000 dots at 60 fps without a library:
 4. The glow is the dot image halved three times and added back on top, scaled up. It is cheap and works in every browser (no canvas blur filter).
 
 Measured in the Claude desktop app's built-in Chromium browser on an M2 Pro (Retina, 1754 x 1209 canvas, 87,423 dots, WAVE pattern at 170 BPM): **about 6.3 ms to colour the seats + 0.7 ms to compose = about 7 ms per frame**, against a 16.7 ms budget for 60 fps. A zoom/pan step costs about 13 ms more for that frame.
+
+## Show console
+
+The conductor runs the show's **master clock** (`src/show.js`, the `ShowPlayer`). The browser only sends commands and draws what it is told, so every gateway follows one clock. There is no audio: a song plays in real time against its timeline.
+
+- **Setlist** (left): three acts (BTS / KOREA / ARIRANG) with each song's colour strip, BPM ("no BPM" when unknown), and badges for **Unverified** colours, **Review**-sourced colours and **Surprise** slots. Click to cue a song up, double-click to play it.
+- **Transport:** Play/Pause, Stop (back to the red pre-show look), Previous, Next, and **GO** (start the song, or jump straight to the next cue).
+- **Timeline:** the song's sections (intro, verse, pre-chorus, chorus, bridge, outro) with colour cues on a lane and a moving playhead.
+  - Click the lane to add a cue. It copies the look under it, then you edit it.
+  - Drag a cue to move it. With a cue focused, ←/→ nudges it 1 s (Shift: 0.1 s) and Delete removes it.
+  - Click the section bar to jump there.
+  - The cue editor sets colour, pattern, pulse on beat, brightness and fade.
+- **Tempo:** shows the BPM and how often it pulses (MIC Drop: "170 BPM · pulses at half-time (85/min)"). There is a half-time toggle and **tap tempo**: tap 4+ times and the beat grid also shifts to land on your taps. Songs without a BPM get colour changes only; no tempo is ever invented.
+- **Edit song…** fixes the colours (ordered list), colour source, BPM (blank = unknown), half-time, length, notes and section structure. It can re-spread the colours evenly over the sections. Surprise slots can take a song from the library (Dope, Spring Day, DNA, Mikrokosmos, I Need U; colours unverified).
+- **Now / Next** bar: the current colour, pattern and section, and the next cue with a countdown (or the next song).
+- **Save / Load:** download the whole show (colours, tempos, timelines) as JSON, or load one back. Every edit and every loaded file is validated by the conductor first; an invalid file is refused with the reasons. `node src/conductor.js --show my-show.json` starts with your own file.
+
+Keyboard shortcuts (press `?` in the app): `Space` play/pause, `G` GO, `N`/`P` next/previous song, `S` stop, `1`-`9` colours, `B` blackout, `R` back to song colours, `F` (hold) flash, `T` UDP/TCP. Shortcuts are off while typing in a field.
+
+Beat cues: with a known BPM, the conductor sends **one cue per beat**. Only safe beats pulse (half-time above 140 BPM, never more than 3 flashes/s); the other beats carry the same colour as a hold, so they also repair any section that missed a cue (soft state).
 
 ## UDP cue packet, version 1 (28 bytes, big-endian / network byte order)
 

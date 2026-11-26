@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<a class="skip-link" href="#controls">Skip to controls</a>
+<a class="skip-link" href="#console">Skip to show console</a>
 
 <header class="topbar">
   <div class="brand">
@@ -23,12 +23,27 @@
     <span class="pill" id="conn-pill" data-state="connecting"><span class="dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span></span>
     <span class="pill" id="gw-pill"><span class="dot" aria-hidden="true"></span><span id="gw-text">Gateways –/–</span></span>
     <span class="pill" id="net-pill"><span id="net-text">Cues via –</span></span>
+    <button type="button" class="pill pill-btn" id="help-btn" aria-haspopup="dialog">Shortcuts <kbd>?</kbd></button>
   </div>
 </header>
 
 <div id="banner" class="banner" role="alert" hidden></div>
 
 <main class="layout">
+  <!-- ============================================================ setlist -->
+  <aside class="setlist card" aria-labelledby="setlist-title">
+    <div class="setlist-head">
+      <h2 id="setlist-title">Setlist</h2>
+      <div class="row">
+        <button type="button" class="btn small" id="save-show" title="Download the show (colours, tempos, timelines) as a JSON file">Save</button>
+        <label class="btn small file-btn" title="Load a show JSON file">Load<input type="file" id="load-show" accept="application/json,.json"></label>
+      </div>
+    </div>
+    <p class="hint">Colours are fan-compiled from other tour dates and may differ by night. The Kuala Lumpur setlist is unknown until the show.</p>
+    <div id="setlist" class="setlist-body"><p class="hint">Loading setlist…</p></div>
+  </aside>
+
+  <!-- ============================================================ centre -->
   <section class="stage-panel" aria-labelledby="stage-title">
     <h2 id="stage-title" class="visually-hidden">Stadium view</h2>
     <div class="canvas-wrap" id="canvas-wrap">
@@ -39,7 +54,8 @@
         <button type="button" class="icon-btn" id="zoom-out" aria-label="Zoom out">−</button>
         <button type="button" class="icon-btn" id="zoom-reset" aria-label="Reset view">⟲</button>
       </div>
-      <div class="map-note"><span aria-hidden="true">N ↑</span> Approximate, original seat map · scroll to zoom, drag to pan, click a section</div>
+      <div class="map-note"><span aria-hidden="true">N ↑</span> Approximate, original seat map</div>
+      <div id="override-badge" class="override-badge" hidden>LIVE OVERRIDE · press R for song colours</div>
       <div id="perf" class="perf" aria-hidden="true"></div>
       <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
       <div id="empty" class="empty-state">
@@ -47,43 +63,84 @@
         <p id="empty-text">Connecting to the conductor…</p>
       </div>
     </div>
-    <div class="nowbar" aria-live="off">
+
+    <div class="nowbar">
       <div class="now-item">
         <span class="label">Now</span>
         <span class="swatch" id="now-swatch" aria-hidden="true"></span>
         <span id="now-text">–</span>
       </div>
-      <div class="now-item"><span class="label">Last cue</span><span id="cue-text">–</span></div>
-      <div class="now-item"><span class="label">Delivery</span><span id="delivery-text">–</span></div>
+      <div class="now-item">
+        <span class="label">Next</span>
+        <span class="swatch" id="next-swatch" aria-hidden="true"></span>
+        <span id="next-text">–</span>
+      </div>
+      <div class="now-item grow"><span class="label">Delivery</span><span id="delivery-text">–</span></div>
     </div>
+
+    <section class="console card" id="console" aria-label="Show console" tabindex="-1">
+      <div class="transport">
+        <div class="row tight" role="group" aria-label="Transport">
+          <button type="button" class="tbtn" id="t-prev" aria-label="Previous song (P)">⏮</button>
+          <button type="button" class="tbtn play" id="t-play" aria-label="Play (Space)">▶</button>
+          <button type="button" class="tbtn" id="t-stop" aria-label="Stop (S)">■</button>
+          <button type="button" class="tbtn" id="t-next" aria-label="Next song (N)">⏭</button>
+          <button type="button" class="tbtn go" id="t-go" aria-label="GO: start, or jump to the next cue (G)">GO</button>
+        </div>
+        <div class="song-now">
+          <div class="song-title-row"><strong id="song-title">–</strong> <span id="song-badges"></span></div>
+          <div class="muted small"><span id="song-status">–</span> · <span id="song-pos">0:00 / 0:00</span> · <span id="song-section">–</span></div>
+        </div>
+        <div class="tempo">
+          <div><span id="bpm-text" class="bpm">–</span></div>
+          <div class="row tight">
+            <label class="switch small"><input type="checkbox" id="halftime"> <span>Half-time</span></label>
+            <button type="button" class="btn small" id="tap-btn" aria-describedby="tap-out">Tap tempo</button>
+            <span id="tap-out" class="muted small" aria-live="polite"></span>
+          </div>
+        </div>
+        <button type="button" class="btn small" id="edit-song" aria-haspopup="dialog">Edit song…</button>
+      </div>
+
+      <div class="timeline" id="timeline">
+        <div class="tl-sections" id="tl-sections" title="Click to jump here"></div>
+        <div class="tl-lane" id="tl-lane" title="Click an empty spot to add a cue"></div>
+        <div class="tl-ruler" id="tl-ruler" aria-hidden="true"></div>
+        <div class="tl-playhead" id="tl-playhead" aria-hidden="true"></div>
+      </div>
+      <div class="tl-help row">
+        <button type="button" class="btn small" id="add-cue">Add cue at playhead</button>
+        <span class="hint">Click the cue lane to add a cue · drag a cue to move it · select a cue and press Delete to remove it · ←/→ nudges it.</span>
+      </div>
+
+      <div class="cue-editor" id="cue-editor" hidden>
+        <strong id="cue-title">Cue</strong>
+        <label>Time (s) <input type="number" id="cue-at" min="0" step="0.1"></label>
+        <label>Colour <select id="cue-color"></select></label>
+        <label>Pattern <select id="cue-pattern"></select></label>
+        <label class="switch"><input type="checkbox" id="cue-pulse"> <span>Pulse on beat</span></label>
+        <label>Brightness <input type="range" id="cue-intensity" min="10" max="100" step="5"></label>
+        <label>Fade (ms) <input type="number" id="cue-fade" min="0" max="10000" step="50"></label>
+        <button type="button" class="btn small danger" id="cue-delete">Delete cue</button>
+        <button type="button" class="btn small" id="cue-close">Done</button>
+      </div>
+    </section>
   </section>
 
-  <aside class="side" id="controls" aria-label="Controls">
-    <section class="card" aria-labelledby="look-title">
-      <h2 id="look-title">Look</h2>
-      <p class="hint">Pick a colour and a pattern. With the beat running, the next beat uses it.</p>
+  <!-- ============================================================ right -->
+  <aside class="side" id="controls" aria-label="Live controls">
+    <section class="card" aria-labelledby="pads-title">
+      <h2 id="pads-title">Live pads</h2>
+      <p class="hint">Overrides the song colours until you press <strong>Back to song colours</strong>.</p>
       <div class="swatches" id="swatches" role="group" aria-label="Colour"></div>
       <div class="patterns" id="patterns" role="group" aria-label="Pattern"></div>
       <div class="row">
-        <button type="button" class="btn" id="flash-btn">Flash once</button>
+        <button type="button" class="btn" id="flash-btn" aria-describedby="flash-hint">Hold to flash</button>
         <button type="button" class="btn danger" id="blackout-btn" aria-pressed="false">Blackout</button>
+        <button type="button" class="btn" id="release-btn">Back to song colours</button>
       </div>
-    </section>
-
-    <section class="card" aria-labelledby="beat-title">
-      <h2 id="beat-title">Beat</h2>
-      <div class="row">
-        <label for="bpm">Tempo</label>
-        <select id="bpm">
-          <option value="85">85 BPM</option>
-          <option value="100">100 BPM</option>
-          <option value="120">120 BPM</option>
-          <option value="170" selected>170 BPM (pulses at half-time)</option>
-        </select>
-        <button type="button" class="btn primary" id="beat-btn" aria-pressed="false">Start beat</button>
-      </div>
+      <p class="hint" id="flash-hint">Flash pulses at most 2.5 times per second while held (key F).</p>
       <label class="switch"><input type="checkbox" id="reduce" aria-label="Reduce flashing"> <span>Reduce flashing</span></label>
-      <p class="hint">Never more than 3 flashes per second. Fast songs pulse at half-time.</p>
     </section>
 
     <section class="card" aria-labelledby="net-title">
@@ -94,17 +151,17 @@
       </div>
       <div class="slider">
         <label for="loss">Packet loss</label>
-        <input type="range" id="loss" min="0" max="50" step="1" value="0" aria-describedby="loss-out">
+        <input type="range" id="loss" min="0" max="50" step="1" value="0">
         <output id="loss-out" for="loss">0%</output>
       </div>
       <div class="slider">
         <label for="latency">Latency</label>
-        <input type="range" id="latency" min="0" max="300" step="5" value="0" aria-describedby="latency-out">
+        <input type="range" id="latency" min="0" max="300" step="5" value="0">
         <output id="latency-out" for="latency">0 ms</output>
       </div>
       <div class="slider">
         <label for="jitter">Jitter</label>
-        <input type="range" id="jitter" min="0" max="200" step="5" value="0" aria-describedby="jitter-out">
+        <input type="range" id="jitter" min="0" max="200" step="5" value="0">
         <output id="jitter-out" for="jitter">0 ms</output>
       </div>
       <p class="hint">Localhost never loses packets, so loss is simulated at the conductor. UDP: the datagram is not sent. TCP: 200 ms retransmission timeout, doubling, and later cues wait behind it.</p>
@@ -123,6 +180,7 @@
   <p>Fan-made educational simulation. Not affiliated with HYBE, BIGHIT MUSIC or BTS. No logos, photos, audio or lyrics. Seat map approximate; lightstick colours fan-compiled.</p>
 </footer>
 
+<!-- ============================================================ dialogs -->
 <dialog id="safety" aria-labelledby="safety-title" aria-describedby="safety-body">
   <h2 id="safety-title">Photosensitivity warning</h2>
   <div id="safety-body">
@@ -134,6 +192,68 @@
     <button type="button" class="btn" id="safety-reduced">Continue with reduced flashing</button>
     <button type="button" class="btn primary" id="safety-ok">Continue</button>
   </div>
+</dialog>
+
+<dialog id="help" aria-labelledby="help-title">
+  <h2 id="help-title">Keyboard shortcuts</h2>
+  <table class="keys">
+    <tbody>
+      <tr><td><kbd>Space</kbd></td><td>Play / pause</td></tr>
+      <tr><td><kbd>G</kbd></td><td>GO: start the song, or jump to the next cue</td></tr>
+      <tr><td><kbd>N</kbd> / <kbd>P</kbd></td><td>Next / previous song</td></tr>
+      <tr><td><kbd>S</kbd></td><td>Stop (back to the red pre-show look)</td></tr>
+      <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Live colour (override)</td></tr>
+      <tr><td><kbd>B</kbd></td><td>Blackout on/off</td></tr>
+      <tr><td><kbd>R</kbd></td><td>Back to song colours</td></tr>
+      <tr><td><kbd>F</kbd> (hold)</td><td>Flash, at a safe rate</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Switch cues between UDP and TCP</td></tr>
+      <tr><td><kbd>?</kbd></td><td>This help</td></tr>
+      <tr><td>Map: <kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></td><td>Pan, zoom, reset (when the map has focus)</td></tr>
+      <tr><td>Cue: <kbd>←</kbd>/<kbd>→</kbd>, <kbd>Delete</kbd></td><td>Nudge 1 s (Shift: 0.1 s), remove (when a cue has focus)</td></tr>
+    </tbody>
+  </table>
+  <p class="hint">Shortcuts are off while you type in a field.</p>
+  <div class="row end"><button type="button" class="btn primary" id="help-close">Close</button></div>
+</dialog>
+
+<dialog id="song-dialog" aria-labelledby="song-dialog-title">
+  <form id="song-form" method="dialog">
+    <h2 id="song-dialog-title">Edit song</h2>
+    <div class="form-grid">
+      <label>Title <input type="text" id="sf-title" maxlength="80"></label>
+      <label id="sf-library-row">Surprise song from library <select id="sf-library"><option value="">Keep as is</option></select></label>
+      <fieldset>
+        <legend>Lightstick colours, in the order they appear</legend>
+        <div id="sf-colors" class="color-list"></div>
+        <div class="row tight"><select id="sf-color-add" aria-label="Colour to add"></select><button type="button" class="btn small" id="sf-color-add-btn">Add colour</button></div>
+      </fieldset>
+      <label>Colour source
+        <select id="sf-source">
+          <option value="fan-wiki">fan-wiki</option>
+          <option value="review">review</option>
+          <option value="unverified">unverified</option>
+        </select>
+      </label>
+      <label>BPM <input type="number" id="sf-bpm" min="40" max="260" step="0.1" placeholder="unknown" aria-describedby="sf-bpm-hint"></label>
+      <p class="hint" id="sf-bpm-hint">Leave empty if you do not know it. Never guess a tempo; use Tap tempo during the song.</p>
+      <label class="switch"><input type="checkbox" id="sf-halftime"> <span>Half-time pulses</span></label>
+      <label>Length (m:ss) <input type="text" id="sf-duration" pattern="\d{1,2}:\d{2}" placeholder="3:30"></label>
+      <label class="wide">Notes <textarea id="sf-notes" rows="2" maxlength="300"></textarea></label>
+      <fieldset class="wide">
+        <legend>Structure (timeline sections)</legend>
+        <div id="sf-sections" class="section-list"></div>
+        <div class="row tight">
+          <button type="button" class="btn small" id="sf-section-add">Add section</button>
+          <label class="switch"><input type="checkbox" id="sf-respread"> <span>Re-spread the colours over the sections when saving (replaces the cues)</span></label>
+        </div>
+      </fieldset>
+    </div>
+    <p id="sf-error" class="form-error" role="alert" hidden></p>
+    <div class="row end">
+      <button type="button" class="btn" id="sf-cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="sf-save" value="save">Save</button>
+    </div>
+  </form>
 </dialog>
 
 <script type="module" src="/app.js"></script>

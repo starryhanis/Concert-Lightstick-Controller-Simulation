@@ -60,7 +60,7 @@ function sendJson(res, status, obj) {
  * @param {object} o
  * @param {Record<string, Function>} [o.routes] extra POST handlers: name -> (body) => result
  */
-export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1', routes = {}, hello = () => ({}) } = {}) {
+export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1', routes = {}, hello = () => ({}), player = null } = {}) {
   const clients = new Set();
 
   // ---- SSE plumbing --------------------------------------------------------------
@@ -77,7 +77,10 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
   conductor.on('cue', ({ cue, transport, gateways, hex }) => { if (clients.size) broadcast('cue', { ...cue, transport, gateways, hex }); });
   conductor.on('gateway', (g) => broadcast('gateway', g));
   conductor.on('state', (s) => broadcast('state', s));
-  conductor.on('show', (s) => broadcast('show', s));
+  if (player) {
+    player.on('show', (s) => broadcast('show', s));
+    player.on('player', (p) => broadcast('player', p));
+  }
   const timers = [
     setInterval(() => { if (flashBatch.length) { broadcast('flash', flashBatch); flashBatch = []; } }, 25),
     setInterval(() => { if (packetBatch.length) { broadcast('packets', packetBatch); packetBatch = []; } }, 200),
@@ -105,6 +108,11 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
     kick: (b) => ({ kicked: conductor.kick(Number(b.sectionId)) }),
     watch: (b) => { conductor.watchSection = Number(b.sectionId) || 0; return conductor.state(); },
     'metrics/reset': () => { conductor.metrics.reset(); return { ok: true }; },
+    // everything about the setlist: transport, live pads, edits ({ action, ... }, see ShowPlayer.command)
+    show: (b) => {
+      if (!player) throw new Error('no show loaded');
+      return player.command(b.action, b) ?? player.playerState();
+    },
     ...routes,
   };
 
@@ -120,11 +128,21 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
         res.write('retry: 1500\n\n'); // browser auto-reconnects after 1.5 s if the conductor goes away
         clients.add(res);
         sendEvent(res, 'hello', {
+          show: player ? { ...player.show, version: player.version } : null,
+          library: player ? player.library : null,
+          player: player ? player.playerState() : null,
           state: conductor.state(), stadium: conductor.stadium.opts, addresses: conductor.addresses(), ...hello(),
         });
         sendEvent(res, 'metrics', conductor.metrics.snapshot());
         req.on('close', () => clients.delete(res));
         return;
+      }
+      if (req.method === 'GET' && url.pathname === '/api/show') {
+        if (!player) return sendJson(res, 404, { error: 'no show loaded' });
+        const { version, ...show } = { ...player.show, version: player.version };
+        const body = JSON.stringify(show, null, 2);
+        res.writeHead(200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="lightstick-show.json"' });
+        return res.end(body);
       }
       if (req.method === 'GET' && url.pathname === '/api/status') {
         return sendJson(res, 200, { state: conductor.state(), metrics: conductor.metrics.snapshot(), addresses: conductor.addresses() });
@@ -136,7 +154,7 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
         if (!handler) return sendJson(res, 404, { error: `unknown command ${name}` });
         let body;
         try { body = JSON.parse((await readBody(req)) || '{}'); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
-        try { return sendJson(res, 200, { ok: true, result: (await handler(body)) ?? null }); } catch (e) { return sendJson(res, 400, { error: e.message }); }
+        try { return sendJson(res, 200, { ok: true, result: (await handler(body)) ?? null }); } catch (e) { return sendJson(res, 400, { error: e.message, errors: e.errors }); }
       }
       if (req.method === 'GET' || req.method === 'HEAD') {
         const file = resolveStatic(url.pathname);

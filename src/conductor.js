@@ -463,9 +463,27 @@ if (isMain(import.meta.url)) {
   console.log(`  UDP cues      from ${a.udp} to ports ${a.udpGatewayPorts}   (28-byte binary)`);
   console.log(`  stadium       ${st.sections.length} sections, ${st.totals.seats.toLocaleString('en')} places (approximate model)`);
   console.log(`  cue transport ${conductor.transport.toUpperCase()}, simulated loss ${conductor.net.lossPct}%, latency ${conductor.net.latencyMs} ms, jitter ${conductor.net.jitterMs} ms`);
+  // The show: setlist + song library, played by the ShowPlayer (the master clock).
+  const { readFile } = await import('node:fs/promises');
+  const { ShowPlayer } = await import('./show.js');
+  const { validateLibrary } = await import('./setlist.js');
+  const dataDir = new URL('../data/', import.meta.url);
+  let player = null;
+  try {
+    const show = JSON.parse(await readFile(new URL(args.show || 'setlist.json', dataDir), 'utf8'));
+    const library = JSON.parse(await readFile(new URL('library.json', dataDir), 'utf8'));
+    const lv = validateLibrary(library, show.palette);
+    if (!lv.ok) console.warn(`[conductor] library.json has problems: ${lv.errors.slice(0, 3).join('; ')}`);
+    player = new ShowPlayer(conductor, show, library);
+    console.log(`  show          ${show.songs.length} songs in ${show.acts.length} acts (pre-show look: ${player.houseLook().colorName})`);
+  } catch (e) {
+    console.error(`[conductor] could not load the show: ${e.message}`);
+    for (const err of (e.errors || []).slice(0, 10)) console.error(`    - ${err}`);
+    process.exit(1);
+  }
   if (args.web) {
     const { startWebServer } = await import('./web.js');
-    const web = await startWebServer(conductor, { port: args.http });
+    const web = await startWebServer(conductor, { port: args.http, player });
     console.log(`  HTTP + SSE    http://localhost:${web.port}`);
   }
   if (args.metronome > 0) {

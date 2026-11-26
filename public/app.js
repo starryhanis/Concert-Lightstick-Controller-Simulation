@@ -3,6 +3,7 @@
 //   fetch POST /api/...     operator commands
 // Browsers cannot open raw TCP/UDP sockets, which is why this bridge exists.
 import { StadiumView } from './stadium-view.js';
+import { initConsole } from './console.js';
 import { nowMs } from '/src/protocol.js';
 import { PATTERNS, PATTERN_INFO } from '/src/patterns.js';
 import { TIER_NAMES } from '/src/stadium.js';
@@ -30,31 +31,39 @@ const CAUSES = {
 const state = {
   everConnected: false,
   connected: false,
-  srv: null,          // conductor state: transport, loss, look, metronome ...
+  srv: null,          // conductor state: transport, loss, config ...
   metrics: null,
-  palette: {},
-  cues: new Map(),    // seq -> cue (+ when it reached the browser)
+  show: null,         // the setlist (owned by the conductor)
+  library: null,
+  player: null,       // show player state: status, song, position, look ...
+  cues: new Map(),    // seq -> cue, to match the gateways' reports
   skew: Infinity,     // browser clock minus conductor clock (+ SSE delay), smallest seen
   selected: -1,
   hover: -1,
   hoverPos: null,
-  stats: null,
   lastCue: null,
 };
 
 // ------------------------------------------------------------------ server commands
-async function post(cmd, body = {}) {
+/** POST a command. Never throws: returns { ok, result, error, errors }. */
+async function call(cmd, body = {}) {
   try {
     const r = await fetch(`/api/${cmd}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.statusText);
+    if (!r.ok) return { ok: false, error: j.error || r.statusText, errors: j.errors };
     if (j.result && j.result.transport) applyServerState(j.result);
-    return j.result;
+    return { ok: true, result: j.result };
   } catch (e) {
-    showBanner(`Command failed: ${esc(e.message)}`, 'warn', 4000);
-    return null;
+    return { ok: false, error: state.connected ? e.message : 'the conductor is offline' };
   }
 }
+function showError(r) { showBanner(`Command failed: ${esc((r.errors || [r.error]).slice(0, 3).join(' · '))}`, 'warn', 6000); }
+async function post(cmd, body = {}) {
+  const r = await call(cmd, body);
+  if (!r.ok) showError(r);
+  return r.ok ? r.result : null;
+}
+const showCmd = (action, args = {}) => post('show', { action, ...args });
 
 // ------------------------------------------------------------------ banner
 let bannerTimer = null;
@@ -64,7 +73,7 @@ function showBanner(html, level = 'bad', ms = 0) {
   b.dataset.level = level;
   b.hidden = false;
   clearTimeout(bannerTimer);
-  if (ms) bannerTimer = setTimeout(() => { b.hidden = true; }, ms);
+  bannerTimer = ms ? setTimeout(() => { b.hidden = true; bannerTimer = null; }, ms) : null;
 }
 function hideBanner() { $('#banner').hidden = true; }
 
@@ -81,7 +90,6 @@ const view = new StadiumView($('#stadium'), {
     renderInspector();
   },
   onStats(s) {
-    state.stats = s;
     $('#perf').textContent = `${s.fps.toFixed(0)} fps · ${s.ms.toFixed(1)} ms/frame · ${s.seats.toLocaleString('en')} lightsticks`;
   },
 });
@@ -93,20 +101,19 @@ function updateReduce() {
   const on = !!state.srv?.config?.reduceFlashing;
   $('#reduce').checked = on;
   view.setReduceFlashing(on || prefersReducedMotion.matches);
+  $('#flash-hint').textContent = on ? 'Reduce flashing is on: flash pulses once per second, as a gentle dip.' : 'Flash pulses at most 2.5 times per second while held (key F).';
 }
 prefersReducedMotion.addEventListener?.('change', updateReduce);
 
-// ------------------------------------------------------------------ palette and look controls
+// ------------------------------------------------------------------ palette and live pads
 let palette = {};
 try {
-  const show = await (await fetch('/data/setlist.json')).json();
-  palette = show.palette || {};
+  palette = (await (await fetch('/data/setlist.json')).json()).palette || {};
 } catch {
   showBanner('Could not load <code>data/setlist.json</code>, using a basic palette.', 'warn', 5000);
   palette = { red: { name: 'Red', hex: '#e53935' }, white: { name: 'White', hex: '#ffffff' }, blue: { name: 'Blue', hex: '#1e66ff' } };
 }
-state.palette = palette;
-const colorName = (hex) => resolveColor(palette, hex)?.name ?? hex;
+const colorName = (hex) => resolveColor(state.show?.palette || palette, hex)?.name ?? hex;
 
 const swatchBox = $('#swatches');
 Object.entries(palette).forEach(([key, p], k) => {
@@ -117,7 +124,7 @@ Object.entries(palette).forEach(([key, p], k) => {
   b.setAttribute('aria-pressed', 'false');
   b.setAttribute('aria-label', `${p.name}${k < 9 ? ` (key ${k + 1})` : ''}`); // the colour name, never colour alone
   b.innerHTML = `<span class="chip" style="background:${p.hex}"></span><span>${esc(p.name)}</span>${k < 9 ? `<span class="key" aria-hidden="true">${k + 1}</span>` : ''}`;
-  b.onclick = () => post('look', { look: { color: p.hex, blackout: false } });
+  b.onclick = () => showCmd('override', { patch: { color: key, blackout: false } });
   swatchBox.append(b);
 });
 const patternBox = $('#patterns');
@@ -130,17 +137,34 @@ for (const name of PATTERNS) {
   b.title = PATTERN_INFO[name].desc;
   b.setAttribute('aria-label', `${PATTERN_INFO[name].label} pattern`);
   b.setAttribute('aria-pressed', 'false');
-  b.onclick = () => post('look', { look: { pattern: name, param: PATTERN_INFO[name].defaultParam || 0, intensity: 1, fadeMs: 450, blackout: false } });
+  b.onclick = () => showCmd('override', { patch: { pattern: name, blackout: false } });
   patternBox.append(b);
 }
-$('#flash-btn').onclick = () => post('cue', { pulse: true, intensity: 1, fadeMs: 450 });
-$('#blackout-btn').onclick = () => post('look', { look: { blackout: !state.srv?.look?.blackout, fadeMs: 600 } });
-$('#beat-btn').onclick = () => {
-  if (state.srv?.metronome) post('metronome', { bpm: 0 });
-  else post('metronome', { bpm: Number($('#bpm').value), look: { intensity: 1, fadeMs: 450 } });
-};
-$('#bpm').onchange = () => { if (state.srv?.metronome) post('metronome', { bpm: Number($('#bpm').value) }); };
+$('#blackout-btn').onclick = () => showCmd('blackout');
+$('#release-btn').onclick = () => showCmd('release');
 $('#reduce').onchange = (e) => post('config', { reduceFlashing: e.target.checked });
+
+// Hold to flash: pointer, or Space/Enter on the button, or the F key.
+let flashing = false;
+function setFlash(on) {
+  if (on === flashing) return;
+  flashing = on;
+  showCmd('flash', { on });
+}
+const fb = $('#flash-btn');
+fb.addEventListener('pointerdown', (e) => { fb.setPointerCapture(e.pointerId); setFlash(true); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) fb.addEventListener(ev, () => setFlash(false));
+fb.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); setFlash(true); } });
+fb.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') setFlash(false); });
+window.addEventListener('blur', () => setFlash(false)); // never leave a flash running
+
+function renderPads() {
+  const o = state.player?.override || {};
+  for (const b of swatchBox.children) b.setAttribute('aria-pressed', String(!!o.color && b.dataset.hex === o.color.toLowerCase() && !o.blackout));
+  for (const b of patternBox.children) b.setAttribute('aria-pressed', String(b.dataset.pattern === o.pattern));
+  $('#blackout-btn').setAttribute('aria-pressed', String(!!o.blackout));
+  $('#release-btn').disabled = !state.player?.override;
+}
 
 // ------------------------------------------------------------------ network controls
 for (const r of document.querySelectorAll('input[name="transport"]')) r.onchange = () => post('net', { transport: r.value });
@@ -166,17 +190,12 @@ function applyServerState(s) {
     if (document.activeElement !== $(`#${id}`)) $(`#${id}`).value = s[key];
     $(`#${id}-out`).textContent = `${s[key]}${unit}`;
   }
-  const look = s.look || {};
-  for (const b of swatchBox.children) b.setAttribute('aria-pressed', String(b.dataset.hex === String(look.color).toLowerCase() && !look.blackout));
-  for (const b of patternBox.children) b.setAttribute('aria-pressed', String(b.dataset.pattern === look.pattern));
-  $('#blackout-btn').setAttribute('aria-pressed', String(!!look.blackout));
-  $('#beat-btn').textContent = s.metronome ? 'Stop beat' : 'Start beat';
-  $('#beat-btn').setAttribute('aria-pressed', String(!!s.metronome));
-  if (s.metronome) $('#bpm').value = String(s.metronome.bpm);
   $('#net-text').textContent = `Cues via ${s.transport.toUpperCase()} · loss ${s.lossPct}% (simulated)`;
   updateReduce();
-  renderNow();
 }
+
+// ------------------------------------------------------------------ show console
+const consoleUi = initConsole({ $, esc, state, call, post, showBanner, showError, initialPalette: palette });
 
 // ------------------------------------------------------------------ section inspector + tooltip
 function sectionDetails(id) {
@@ -242,41 +261,28 @@ function fillSectionSelect() {
   }
 }
 
-// ------------------------------------------------------------------ now bar + header
-function renderNow() {
-  const look = state.srv?.look;
-  if (look) {
-    $('#now-swatch').style.background = look.blackout ? '#000' : look.color;
-    const beat = state.srv.metronome ? ` · beat ${state.srv.metronome.bpm} BPM${state.srv.metronome.div > 1 ? ` (pulse every ${state.srv.metronome.div})` : ''}` : ' · hold';
-    $('#now-text').textContent = look.blackout ? 'Blackout' : `${colorName(look.color)} · ${PATTERN_INFO[look.pattern]?.label ?? look.pattern}${beat}`;
-  }
-  const c = state.lastCue;
-  if (c) $('#cue-text').textContent = `#${c.seq} via ${c.transport.toUpperCase()} to ${c.gateways} gateways${c.refresh ? ' (refresh)' : ''}`;
-}
-
+// ------------------------------------------------------------------ header + delivery
 function renderMetrics() {
   const m = state.metrics;
   if (!m) return;
   const g = m.gateways;
-  const pill = $('#gw-pill');
-  pill.dataset.state = g.ready === g.total ? 'ok' : g.ready > 0 ? 'warn' : 'bad';
+  $('#gw-pill').dataset.state = g.ready === g.total ? 'ok' : g.ready > 0 ? 'warn' : 'bad';
   $('#gw-text').textContent = `Gateways ${g.ready}/${g.total}`;
   const t = m.totals;
   $('#delivery-text').textContent = t.done
-    ? `${fmtPct(t.onTimePct)} on time · ${fmtPct(t.latePct)} late · ${fmtPct(t.missedPct)} missed · ${m.rates.udpPackets} UDP pkt/s`
+    ? `${fmtPct(t.onTimePct)} on time · ${fmtPct(t.latePct)} late · ${fmtPct(t.missedPct)} missed`
     : 'No cues delivered yet';
   if (state.connected) {
     if (g.ready === 0) showBanner('No section gateways are connected. Start them with <code>npm start</code> or <code>node src/gateway.js</code>.', 'warn');
     else if (g.ready < g.total) showBanner(`${g.total - g.ready} of ${g.total} sections are offline: their gateways have no TCP connection. They stay dark until they reconnect.`, 'warn');
-    else if ($('#banner').dataset.level === 'warn' && !bannerTimer) hideBanner();
+    else if ($('#banner').dataset.level === 'warn' && !bannerTimer && !$('#banner').hidden) hideBanner();
   }
   renderInspector();
   if (state.hover >= 0) renderTooltip();
 }
 
 function setConn(kind) {
-  const pill = $('#conn-pill');
-  pill.dataset.state = kind === 'ok' ? 'ok' : kind === 'connecting' ? 'warn' : 'bad';
+  $('#conn-pill').dataset.state = kind === 'ok' ? 'ok' : kind === 'connecting' ? 'warn' : 'bad';
   $('#conn-text').textContent = kind === 'ok' ? 'Conductor online' : kind === 'connecting' ? 'Connecting…' : 'Conductor offline';
 }
 
@@ -302,18 +308,21 @@ function connect() {
     view.setStadium(h.stadium);
     if ($('#sec-select').options.length <= 1) fillSectionSelect();
     applyServerState(h.state);
+    if (h.show) { state.show = h.show; state.library = h.library; }
+    if (h.player) setPlayer(h.player);
+    consoleUi.renderShow();
     $('#empty').hidden = true;
   });
   es.addEventListener('state', (e) => applyServerState(JSON.parse(e.data)));
   es.addEventListener('metrics', (e) => { state.metrics = JSON.parse(e.data); renderMetrics(); });
+  es.addEventListener('show', (e) => { state.show = JSON.parse(e.data); consoleUi.renderShow(); });
+  es.addEventListener('player', (e) => setPlayer(JSON.parse(e.data)));
   es.addEventListener('cue', (e) => {
     const c = JSON.parse(e.data);
-    const now = nowMs();
-    state.skew = Math.min(state.skew + 0.05, now - c.sentAt); // smallest delay seen, slowly forgiving
+    state.skew = Math.min(state.skew + 0.05, nowMs() - c.sentAt); // smallest delay seen, slowly forgiving
     state.cues.set(c.seq, c);
     if (state.cues.size > 800) state.cues.delete(state.cues.keys().next().value);
     state.lastCue = c;
-    renderNow();
   });
   es.addEventListener('flash', (e) => {
     // [sectionId, seq, lateMs, viaTcp, late, limited] reported by the gateways over TCP
@@ -323,7 +332,6 @@ function connect() {
       view.applyCue(sid, c, c.sentAt + (Number.isFinite(state.skew) ? state.skew : 0) + lateMs, !!limited);
     }
   });
-  es.addEventListener('gateway', () => { /* metrics carry the counts; nothing extra yet */ });
   es.onerror = () => {
     // EventSource would retry every 1.5 s forever (and the browser logs each failure).
     // Close it and retry ourselves with exponential backoff instead: 1 s, 2 s, 4 s ... 10 s.
@@ -338,9 +346,15 @@ function connect() {
     retryMs = Math.min(retryMs * 2, 10000);
   };
 }
-window.lightstick = { view, state }; // handy for debugging in the browser console
 
-// ------------------------------------------------------------------ first-run safety warning
+function setPlayer(p) {
+  p.recvPerf = performance.now();
+  state.player = p;
+  consoleUi.renderPlayer();
+  renderPads();
+}
+
+// ------------------------------------------------------------------ first-run safety warning + help
 function safetyGate() {
   const dlg = $('#safety');
   if (store.get('ls.safetyAck') || typeof dlg.showModal !== 'function') return;
@@ -355,18 +369,42 @@ function safetyGate() {
   dlg.showModal();
   (prefersReducedMotion.matches ? $('#safety-reduced') : $('#safety-ok')).focus();
 }
+const help = $('#help');
+$('#help-btn').onclick = () => help.showModal();
+$('#help-close').onclick = () => help.close();
 
-// ------------------------------------------------------------------ keyboard shortcuts (more in M4)
+// ------------------------------------------------------------------ keyboard shortcuts
+const anyDialogOpen = () => [...document.querySelectorAll('dialog')].some((d) => d.open);
+const isTyping = (el) => el.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName);
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-  const tag = e.target.tagName;
-  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.target.isContentEditable || $('#safety').open) return;
-  if (/^[1-9]$/.test(e.key)) swatchBox.children[Number(e.key) - 1]?.click();
-  else if (e.key === 'b' || e.key === 'B') $('#blackout-btn').click();
-  else if (e.key === 't' || e.key === 'T') post('net', { transport: state.srv?.transport === 'udp' ? 'tcp' : 'udp' });
+  if (e.metaKey || e.ctrlKey || e.altKey || anyDialogOpen() || isTyping(e.target)) return;
+  const k = e.key;
+  // Space on a focused button keeps its normal meaning (press the button)
+  if (k === ' ' && e.target.tagName === 'BUTTON') return;
+  if (e.repeat && k !== 'f' && k !== 'F') return;
+  if (k === ' ') showCmd('toggle');
+  else if (/^[1-9]$/.test(k)) swatchBox.children[Number(k) - 1]?.click();
+  else if (k === 'b' || k === 'B') showCmd('blackout');
+  else if (k === 'r' || k === 'R') showCmd('release');
+  else if (k === 'n' || k === 'N') showCmd('next');
+  else if (k === 'p' || k === 'P') showCmd('prev');
+  else if (k === 'g' || k === 'G') showCmd('go');
+  else if (k === 's' || k === 'S') showCmd('stop');
+  else if (k === 't' || k === 'T') post('net', { transport: state.srv?.transport === 'udp' ? 'tcp' : 'udp' });
+  else if (k === 'f' || k === 'F') { if (!e.repeat) setFlash(true); }
+  else if (k === '?' || (k === '/' && e.shiftKey)) help.showModal();
+  else if (k === 'Escape' && consoleUi.selectedCue >= 0) consoleUi.deselectCue();
   else return;
   e.preventDefault();
 });
+document.addEventListener('keyup', (e) => { if (e.key === 'f' || e.key === 'F') setFlash(false); });
+// After a mouse click, take focus off the button so Space goes back to play/pause.
+// (Keyboard "clicks" have detail 0 and keep focus, so keyboard users are not affected.)
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b && e.detail > 0 && !b.closest('dialog') && !b.classList.contains('cue-mark') && !b.classList.contains('song')) b.blur();
+});
 
+window.lightstick = { view, state }; // handy for debugging in the browser console
 safetyGate();
 connect();

@@ -353,6 +353,95 @@ test('cli: argument and range parsing', () => {
   assert.equal(parseRange(undefined, 60).length, 60);
 });
 
+// ---------------------------------------------------------------- show player
+const { ShowPlayer, songEvents, lookFromCue } = await import('../src/show.js');
+function fakeConductor() {
+  return {
+    config: { reduceFlashing: false }, metronome: null, look: {}, beat: 0, fired: [], songs: [],
+    setLook(look, { fire = true } = {}) { this.look = { ...this.look, ...look }; if (fire) this.fire(this.look, { blackout: look.blackout }); },
+    fire(look, o = {}) { this.fired.push({ color: look.color, pattern: look.pattern, beat: this.beat, ...o, t: performance.now() }); },
+    stopMetronome() {}, setSong(s) { this.songs.push(s); },
+  };
+}
+
+test('songEvents: MIC Drop beats every 353 ms, pulse on every 2nd (half-time), cue first at t=0', () => {
+  const mic = show.songs.find((s) => s.id === 'mic-drop-remix');
+  const ev = songEvents(mic, 0, 3);
+  assert.equal(ev[0].type, 'cue', 'cue before the beat at the same instant');
+  const beats = ev.filter((e) => e.type === 'beat');
+  assert.equal(beats.length, 9); // 0, 0.353 ... 2.82
+  assert.ok(Math.abs(beats[1].t - 60 / 170) < 1e-9);
+  assert.deepEqual(beats.slice(0, 4).map((b) => b.pulse), [true, false, true, false]);
+  const pulseTimes = beats.filter((b) => b.pulse).map((b) => b.t * 1000);
+  assert.ok(checkFlashTimes(pulseTimes).ok);
+  assert.equal(songEvents(show.songs[0], 0, 30).filter((e) => e.type === 'beat').length, 0, 'no BPM, no beats');
+});
+
+test('show player: starts red (pre-show), plays beats on a real clock, override and release', async () => {
+  const c = fakeConductor();
+  const p = new ShowPlayer(c, show, library);
+  assert.equal(c.look.color, '#e53935', 'pre-show red');
+  const micIndex = show.songs.findIndex((s) => s.id === 'mic-drop-remix');
+  p.load(micIndex);
+  p.play();
+  // the intro is a hold (no pulses); jump to the first section that pulses on the beat
+  const firstPulse = songTimeline(show.songs[micIndex]).cues.find((q) => q.pulse);
+  p.seek(firstPulse.at);
+  c.fired.length = 0;
+  await new Promise((r) => setTimeout(r, 1100));
+  const beats = c.fired.filter((f) => f.pulse !== undefined && f.manual === undefined);
+  assert.ok(beats.length >= 3 && beats.length <= 5, `beats fired: ${beats.length}`);
+  assert.ok(beats.some((b) => b.pulse) && beats.some((b) => !b.pulse), 'half-time: some beats pulse, some do not');
+  assert.equal(beats[0].color, '#43a047', 'MIC Drop verse is green');
+  p.setOverride({ color: 'blue' });
+  assert.equal(c.fired.at(-1).color, '#1e66ff', 'live pad fires at once');
+  assert.equal(p.playerState().look.colorName, 'Blue');
+  p.clearOverride();
+  assert.equal(c.fired.at(-1).color, '#43a047', 'back to song colours');
+  p.toggleBlackout();
+  assert.equal(c.fired.at(-1).blackout, true);
+  p.stop();
+  assert.equal(p.playerState().status, 'stopped');
+  p.dispose();
+});
+
+test('show player: edits are validated, sorted, and bad edits change nothing', () => {
+  const p = new ShowPlayer(fakeConductor(), show, library);
+  const before = JSON.stringify(p.show);
+  assert.throws(() => p.updateSong(0, { colors: ['nope'] }), /unknown colour/);
+  assert.throws(() => p.updateSong(0, { bpm: 999 }), /bpm/);
+  assert.throws(() => p.updateSong(0, { lyrics: 'x' }), /cannot edit/);
+  assert.equal(JSON.stringify(p.show), before, 'show unchanged after rejected edits');
+  const { cue } = p.addCue(0, { at: 5, color: 'pink', pattern: 'RIPPLE' });
+  assert.equal(p.show.songs[0].timeline.cues[cue].color, 'pink');
+  assert.equal(p.show.songs[0].timeline.generated, false, 'default timeline was copied into the song');
+  const moved = p.updateCue(0, cue, { at: 150 });
+  const cues = p.show.songs[0].timeline.cues;
+  assert.equal(cues[moved.cue].at, 150);
+  assert.ok(cues.every((q, i) => i === 0 || cues[i - 1].at <= q.at), 'still sorted');
+  p.deleteCue(0, moved.cue);
+  assert.ok(!p.show.songs[0].timeline.cues.some((q) => q.color === 'pink'));
+  p.updateSong(0, { bpm: '' });
+  assert.equal(p.show.songs[0].bpm, null, 'empty BPM stays empty, never invented');
+  p.dispose();
+});
+
+test('show player: library only into surprise slots; tap tempo sets BPM and phase', () => {
+  const p = new ShowPlayer(fakeConductor(), show, library);
+  const slot = p.show.songs.findIndex((s) => s.surprise);
+  assert.throws(() => p.fromLibrary(0, 'lib-dope'), /surprise/);
+  p.fromLibrary(slot, 'lib-dope');
+  assert.equal(p.show.songs[slot].title, 'Dope');
+  assert.equal(p.show.songs[slot].colorSource, 'unverified');
+  p.tap(128, 0);
+  assert.equal(p.show.songs[0].bpm, 128);
+  assert.equal(p.show.songs[0].bpmSource, 'tap');
+  assert.throws(() => p.tap(500), /40-260/);
+  assert.throws(() => p.command('load-show', { show: { format: 'nope' } }), /invalid show/);
+  assert.equal(lookFromCue({ color: 'golden', pattern: 'wave' }, show.palette).colorName, 'Golden yellow');
+  p.dispose();
+});
+
 // ---------------------------------------------------------------- runner
 let pass = 0;
 let fail = 0;
