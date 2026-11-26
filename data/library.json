@@ -1,0 +1,16 @@
+{
+  "format": "lightstick-library/1",
+  "note": "Extra songs for the surprise slots. Colours are unverified (default white). BPM is left empty unless known; use tap tempo.",
+  "songs": [
+    { "id": "lib-dope", "title": "Dope", "bpm": 154, "durationSec": 210, "durationSource": "placeholder",
+      "colors": ["white"], "colorSource": "unverified", "notes": "About 154 BPM; pulses run at half-time for flash safety.", "timeline": null },
+    { "id": "lib-spring-day", "title": "Spring Day", "bpm": null, "durationSec": 210, "durationSource": "placeholder",
+      "colors": ["white"], "colorSource": "unverified", "notes": "", "timeline": null },
+    { "id": "lib-dna", "title": "DNA", "bpm": null, "durationSec": 210, "durationSource": "placeholder",
+      "colors": ["white"], "colorSource": "unverified", "notes": "", "timeline": null },
+    { "id": "lib-mikrokosmos", "title": "Mikrokosmos", "bpm": null, "durationSec": 210, "durationSource": "placeholder",
+      "colors": ["white"], "colorSource": "unverified", "notes": "", "timeline": null },
+    { "id": "lib-i-need-u", "title": "I Need U", "bpm": null, "durationSec": 210, "durationSource": "placeholder",
+      "colors": ["white"], "colorSource": "unverified", "notes": "", "timeline": null }
+  ]
+}

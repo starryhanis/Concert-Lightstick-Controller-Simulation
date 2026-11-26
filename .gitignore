@@ -1,0 +1,26 @@
+# dependencies (there are none, but just in case)
+node_modules/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# logs and runtime output
+*.log
+npm-debug.log*
+captures/*.pcap
+captures/*.pcapng
+
+# secrets (the optional AI Show Director reads ANTHROPIC_API_KEY from the environment)
+.env
+.env.*
+
+# your own audio files are never bundled or committed
+*.mp3
+*.wav
+*.m4a
+*.aac
+*.flac
+*.ogg

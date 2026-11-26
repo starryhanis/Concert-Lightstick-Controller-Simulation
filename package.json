@@ -1,0 +1,19 @@
+{
+  "name": "lightstick-stadium",
+  "version": "0.1.0",
+  "description": "Stadium lightstick show controller: UDP cue frames + TCP control between a conductor and ~60 section gateways. Fan-made educational simulation.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node start.js",
+    "conductor": "node src/conductor.js",
+    "gateways": "node src/gateway.js",
+    "test": "node tests/unit.js",
+    "bench": "node test.js"
+  },
+  "dependencies": {}
+}
