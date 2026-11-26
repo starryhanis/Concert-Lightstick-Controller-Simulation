@@ -146,6 +146,11 @@ export class StadiumView {
     rs.count = Math.min(rs.count + 1, RING);
   }
 
+  /** Network Lab: outline sections that are late, missing cues or offline. null = off. */
+  setHealthOverlay(map) {
+    this.health = map;
+  }
+
   /** What a section shows now (for tooltips). */
   sectionLook(id) {
     const rs = this.rings?.[id];
@@ -631,6 +636,30 @@ export class StadiumView {
         ctx.strokeText(s.code, x, y);
         ctx.fillStyle = 'rgba(235, 238, 250, 0.9)';
         ctx.fillText(s.code, x, y);
+      }
+    }
+    if (this.health) {
+      // status colours + a symbol, so colour is never the only signal
+      const STYLE = { late: ['#fab219', [6 * dpr, 4 * dpr], '◔'], miss: ['#d03b3b', [], '✕'], off: ['#8a91a6', [2 * dpr, 3 * dpr], '⊘'] };
+      ctx.font = `700 ${Math.round(12 * dpr)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const s of secs) {
+        const st = STYLE[this.health[s.id]];
+        if (!st) continue;
+        this.path(ctx, s.outline);
+        if (this.health[s.id] === 'off') { ctx.fillStyle = 'rgba(5, 6, 11, 0.6)'; ctx.fill(); }
+        ctx.setLineDash(st[1]);
+        ctx.lineWidth = 2 * dpr;
+        ctx.strokeStyle = st[0];
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const [x, y] = this.toScreen(s.cx, s.cy);
+        ctx.lineWidth = 3 * dpr;
+        ctx.strokeStyle = 'rgba(5, 6, 11, 0.85)';
+        ctx.strokeText(st[2], x, y);
+        ctx.fillStyle = st[0];
+        ctx.fillText(st[2], x, y);
       }
     }
     for (const [id, dash, alpha] of [[this.selected, [], 0.95], [this.hover, [5 * dpr, 4 * dpr], 0.75]]) {

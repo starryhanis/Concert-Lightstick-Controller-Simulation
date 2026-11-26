@@ -75,6 +75,7 @@ export class Metrics {
     this.cues = new Map();
     this.recent = [];
     this.lateSamples = [];
+    this.recentLate = []; // last ~1000 lateness values, for live percentiles
     this.sec = {
       onTime: new Uint32Array(n), late: new Uint32Array(n), missed: new Uint32Array(n),
       gaps: new Uint32Array(n), stale: new Uint32Array(n), limited: new Uint32Array(n),
@@ -167,6 +168,8 @@ export class Metrics {
     S.lastLate[id] = lateMs;
     this.pushHistory(id, outcome === 'onTime' ? 0 : 1);
     if (this.lateSamples.length < MAX_SAMPLES) this.lateSamples.push(lateMs);
+    this.recentLate.push(lateMs);
+    if (this.recentLate.length > 1000) this.recentLate.shift();
     return { outcome, cause: outcome === 'late' ? S.cause[id] : null };
   }
 
@@ -182,11 +185,14 @@ export class Metrics {
     if (h.length > HISTORY) h.shift();
   }
 
-  /** Mark deliveries that never arrived as missed. Call regularly. */
+  /** Mark deliveries that never arrived as missed (UDP after 4 s; TCP only if the gateway disconnected). Call regularly. */
   sweep(now) {
     for (const [seq, e] of this.cues) {
       const age = now - e.sentAt;
       if (!e.finalized && age > this.deadlineMs) {
+        // TCP delivers everything while the connection is up: an undelivered TCP cue to a
+        // connected gateway is still on its way (stuck behind retransmissions), not missed.
+        if (e.transport === 'tcp' && age < KEEP_ENTRY_MS && [...e.expected].some((id) => !e.got.has(id) && this.status[id]?.state === 'ready')) continue;
         for (const id of e.expected) {
           if (e.got.has(id)) continue;
           e.missed.add(id);
@@ -236,9 +242,11 @@ export class Metrics {
     });
     const t = this.totals;
     const done = t.onTime + t.late + t.missed;
+    const rl = Float64Array.from(this.recentLate).sort();
     return {
       at: now,
       onTimeMs: this.onTimeMs,
+      recentLate: { n: rl.length, p50: percentile(rl, 50), p95: percentile(rl, 95), max: rl.length ? rl[rl.length - 1] : 0 },
       totals: { ...t, pending: this.pending(), done,
         onTimePct: done ? (100 * t.onTime) / done : null,
         latePct: done ? (100 * t.late) / done : null,

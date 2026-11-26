@@ -73,7 +73,7 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
   conductor.on('flash', (f) => {
     if (clients.size) flashBatch.push([f.sectionId, f.seq, f.lateMs, f.via === 'tcp' ? 1 : 0, f.outcome === 'onTime' ? 0 : 1, f.limited ? 1 : 0]);
   });
-  conductor.on('packet', (p) => { if (clients.size && packetBatch.length < 40) packetBatch.push(p); });
+  conductor.on('packet', (p) => { if (clients.size && packetBatch.length < 60) packetBatch.push(p); });
   conductor.on('cue', ({ cue, transport, gateways, hex }) => { if (clients.size) broadcast('cue', { ...cue, transport, gateways, hex }); });
   conductor.on('gateway', (g) => broadcast('gateway', g));
   conductor.on('state', (s) => broadcast('state', s));
@@ -106,7 +106,12 @@ export async function startWebServer(conductor, { port = 3000, host = '127.0.0.1
     },
     config: (b) => { conductor.setConfig(b); return conductor.state(); },
     kick: (b) => ({ kicked: conductor.kick(Number(b.sectionId)) }),
-    watch: (b) => { conductor.watchSection = Number(b.sectionId) || 0; return conductor.state(); },
+    watch: (b) => {
+      const id = Number(b.sectionId);
+      if (!Number.isInteger(id) || !conductor.stadium.sections[id]) throw new RangeError(`no section ${b.sectionId}`);
+      conductor.watchSection = id;
+      return conductor.state();
+    },
     'metrics/reset': () => { conductor.metrics.reset(); return { ok: true }; },
     // everything about the setlist: transport, live pads, edits ({ action, ... }, see ShowPlayer.command)
     show: (b) => {

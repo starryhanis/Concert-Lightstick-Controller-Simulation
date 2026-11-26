@@ -3,7 +3,7 @@
 > Fan-made educational simulation. Not affiliated with HYBE, BIGHIT MUSIC or BTS.
 > No logos, album art, photos, audio or lyrics are included. All visuals are original.
 
-**Status:** work in progress (Computer Networks, Assignment 4). M4 done: show console with setlist, transport, timeline editor, song editor, live pads, tap tempo, save/load and keyboard shortcuts. The Network Lab (M5) is next.
+**Status:** work in progress (Computer Networks, Assignment 4). M5 done: Network Lab with live explanations, delivery chart, section health map and a decoded packet log. Demo mode, safety polish and onboarding (M6) are next.
 
 ## The problem
 
@@ -97,6 +97,26 @@ The conductor runs the show's **master clock** (`src/show.js`, the `ShowPlayer`)
 Keyboard shortcuts (press `?` in the app): `Space` play/pause, `G` GO, `N`/`P` next/previous song, `S` stop, `1`-`9` colours, `B` blackout, `R` back to song colours, `F` (hold) flash, `T` UDP/TCP. Shortcuts are off while typing in a field.
 
 Beat cues: with a known BPM, the conductor sends **one cue per beat**. Only safe beats pulse (half-time above 140 BPM, never more than 3 flashes/s); the other beats carry the same colour as a hold, so they also repair any section that missed a cue (soft state).
+
+## Network Lab
+
+Switch with the header toggle (**Show / Network Lab**, key `L`). Show mode hides all of this so the operator only sees the show. Lab mode hides the setlist and opens the lab panel:
+
+- **Network conditions:** cue transport UDP/TCP, simulated loss (0-50%), latency and jitter, and a counter reset.
+- **Why did this happen?** A short explanation written from the live numbers, for the current mode. Examples:
+  - UDP 30%: "30% of deliveries … were missed … nothing is resent … the gateways noticed 412 gaps".
+  - TCP 30%: "TCP never loses a cue (missed: 0%) … 39% were late, p95 1.6 s … head-of-line blocking".
+  - It also covers latency vs jitter, offline gateways and reduced flashing.
+- **Delivery:** on time / late / missed / p95 lateness over the last 60 cues, and a stacked column per cue: ✓ on time, ◔ late, ✕ missed, … not yet arrived. It has a dashed marker where you switched transport, a hover tooltip, and a "Show as table" view.
+- **Traffic per second:** UDP datagrams (and how many were not sent), cue bytes (28-byte datagrams vs ~150-byte JSON lines), simulated TCP retransmissions, gateway reports, gaps seen, control bytes.
+- **Section health:** one cell per section from its last 20 cues: ✓ on time, ◔ often late, ✕ missing cues, ⊘ offline, with % on time and the cause of its last problem. "Outline problem sections" draws the same symbols on the stadium map. Click a cell to inspect that section and watch its packets.
+- **Packets:** a live log for one watched section, in both directions.
+  - Conductor → gateway: UDP cues, TCP cues (with retransmissions and head-of-line waits), WELCOME/CONFIG/SONG/PING.
+  - Gateway → conductor: FLASH reports, PONG, STATS.
+  - Each row expands to the raw hex or JSON. Filters, pause.
+  - **Packet anatomy:** the latest UDP cue decoded field by field in the browser with the same `decodeCue()` the gateways use, so the hex you see is the real packet. A dropped one shows "NOT SENT (simulated loss)".
+
+Status colours follow a fixed status palette (on time `#0ca30c`, late `#fab219`, missed `#d03b3b`). They always come with a symbol and a text label, so colour is never the only signal.
 
 ## UDP cue packet, version 1 (28 bytes, big-endian / network byte order)
 
@@ -207,6 +227,7 @@ Capture on the loopback interface (`lo0` on macOS). Display filters:
 - The seat map is approximate and original. Floor sections are less balanced (about 1.5k-3k places) than bowl sections.
 - Colours are fan-compiled and some are unverified. Tempos and durations are editable.
 - Everything runs on one machine (localhost). Packet loss, latency and TCP retransmission are **simulated** at the application level, because loopback never loses packets. Real TCP retransmits inside the kernel and also has fast retransmit and congestion control, which are not modelled.
+- A TCP cue that has not arrived yet is counted as "not yet arrived", never as missed, while its gateway is connected, because TCP keeps retransmitting until it gets through. It only becomes missed if the connection drops.
 - In TCP mode, only cue messages go through the simulated retransmission queue. Control messages are sent immediately, so a heartbeat can overtake a delayed cue, which real TCP would not allow.
 - Lateness is measured with one shared clock, which only works because all processes run on the same machine. Across machines you would need clock synchronisation (NTP/PTP).
 - The browser UI was tested only in the Claude desktop app's built-in (Chromium-based) browser. Safari and Firefox are not verified yet. It uses ES modules, `EventSource`, `<dialog>`, `ResizeObserver` and canvas 2D, which all current browsers support.

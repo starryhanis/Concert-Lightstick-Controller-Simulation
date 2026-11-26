@@ -162,3 +162,44 @@ Each entry records: my prompt, what the AI did, what failed, how it was fixed, a
 6. Verified with a dispatched real `KeyboardEvent('keydown', { key: '?' })`: help opens. Added a Shift+/ fallback. This was a tool limitation, not an app bug.
 
 **One thing I learned:** *(draft, rewrite in my own words)* The browser never talks to the gateways directly. Every button is an HTTP POST to the conductor, and the conductor, one process with one clock, decides what goes out over UDP or TCP. One master clock on the server is what keeps 60 gateways (and every open browser) in sync.
+
+---
+
+## M5: Network Lab (Thu 26 Nov 2026)
+
+**My prompt:** "Yes, start M5"
+
+**What the AI did:**
+- Loaded a data-visualisation guideline first and followed it:
+  - the reserved status colours (good / warning / critical), always with an icon and label
+  - 2 px gaps between stacked segments
+  - recessive gridlines, a hover tooltip, and a table view as the non-visual alternative
+- Show mode / Network Lab mode switch (header toggle, key `L`, remembered per browser). Lab mode hides the setlist and widens the right column.
+- `public/lab.js`:
+  - **Why did this happen?** text written from the live numbers.
+  - Delivery tiles and a stacked column chart (per cue; marks transport switches).
+  - Traffic tiles.
+  - Section health map (also drawn as outlines and symbols on the stadium map).
+  - Packet log in both directions with filters and pause.
+  - **Packet anatomy**: the latest UDP packet decoded field by field in the browser with the shared `decodeCue()`.
+- Conductor logs gateway → conductor messages (FLASH, PONG, STATS) for the watched section too. Metrics keep a rolling window of the last 1,000 lateness values for live percentiles.
+- 1 new unit test (37 total).
+
+**Checked in the built-in browser:**
+- UDP 0%: "100% on time (p95 8 ms)".
+- UDP 30%: 70% / 0% / 30%, "412 gaps", `cue #71 NOT SENT`.
+- TCP 30%: "missed: 0% … 40% late, p95 1.4 s … 3 deliveries still on their way after more than 4 s". The log shows `CUE #99 · 1 retransmission` followed by `FLASH #99 applied 202 ms after it was sent`, which is exactly one RTO.
+- The anatomy bytes match the decoded values: `seq 00 00 00 73` = 115, `43 a0 47` = Green #43a047, `d9` = 85%, `0b` = song #12.
+- Mode toggle and persistence work. The page stays exactly 800 px tall at 1280 x 800 in both modes. No sideways scrolling on a tablet. No console errors.
+
+**What failed:**
+1. **The lab contradicted itself in TCP mode:** "TCP never loses a cue (missed: 0.3%)", and a section was marked red "missing cues". The metrics counted any delivery not reported within 4 s as missed, but a TCP cue stuck behind several retransmissions is still on its way. It is late, not lost.
+2. The first version of the stacked chart put the 2 px gap at the bottom of each segment, which would have opened a gap at the baseline. The AI caught this while re-reading its own code, before it rendered.
+3. The packet anatomy showed `sentAt` in UTC (09:04), which is confusing for an operator in another time zone.
+
+**How it was fixed:**
+1. The metrics now only count a TCP delivery as missed if its gateway disconnects; otherwise it shows as "… not yet arrived" in the chart and is counted when it lands. New unit test: an undelivered TCP cue is not missed after 10 s, becomes late when it arrives, and is missed only after its gateway goes offline. Re-checked live: 0% missed, and the explanation now mentions the waiting cues.
+2. The gap now sits on top of each segment that has another segment above it.
+3. Local time with milliseconds, labelled "(local)".
+
+**One thing I learned:** *(draft, rewrite in my own words)* "Reliable" does not mean "on time". TCP's reliability comes from waiting (retransmission timers) and from strict ordering, and both turn a single lost packet into lateness for every message behind it. Seeing the same cue as 28 bytes of binary over UDP and about 150 bytes of JSON over TCP also shows the cost of a readable format.

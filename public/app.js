@@ -4,6 +4,7 @@
 // Browsers cannot open raw TCP/UDP sockets, which is why this bridge exists.
 import { StadiumView } from './stadium-view.js';
 import { initConsole } from './console.js';
+import { initLab } from './lab.js';
 import { nowMs } from '/src/protocol.js';
 import { PATTERNS, PATTERN_INFO } from '/src/patterns.js';
 import { TIER_NAMES } from '/src/stadium.js';
@@ -88,6 +89,10 @@ const view = new StadiumView($('#stadium'), {
     state.selected = id;
     $('#sec-select').value = String(id);
     renderInspector();
+    if (id >= 0 && document.body.dataset.mode === 'lab') {
+      $('#watch').value = String(id); // the packet log follows the section you pick
+      post('watch', { sectionId: id });
+    }
   },
   onStats(s) {
     $('#perf').textContent = `${s.fps.toFixed(0)} fps · ${s.ms.toFixed(1)} ms/frame · ${s.seats.toLocaleString('en')} lightsticks`;
@@ -192,10 +197,23 @@ function applyServerState(s) {
   }
   $('#net-text').textContent = `Cues via ${s.transport.toUpperCase()} · loss ${s.lossPct}% (simulated)`;
   updateReduce();
+  lab?.onState(s);
 }
 
 // ------------------------------------------------------------------ show console
 const consoleUi = initConsole({ $, esc, state, call, post, showBanner, showError, initialPalette: palette });
+const lab = initLab({ $, esc, state, post, view });
+
+// ------------------------------------------------------------------ Show mode / Network Lab mode
+function setMode(mode) {
+  if (mode !== 'show' && mode !== 'lab') mode = 'show';
+  document.body.dataset.mode = mode;
+  for (const r of document.querySelectorAll('input[name="mode"]')) r.checked = r.value === mode;
+  store.set('ls.mode', mode);
+  lab.setVisible(mode === 'lab');
+}
+for (const r of document.querySelectorAll('input[name="mode"]')) r.onchange = () => setMode(r.value);
+setMode(store.get('ls.mode') || 'show');
 
 // ------------------------------------------------------------------ section inspector + tooltip
 function sectionDetails(id) {
@@ -307,6 +325,7 @@ function connect() {
     hideBanner();
     view.setStadium(h.stadium);
     if ($('#sec-select').options.length <= 1) fillSectionSelect();
+    lab.setVisible(document.body.dataset.mode === 'lab');
     applyServerState(h.state);
     if (h.show) { state.show = h.show; state.library = h.library; }
     if (h.player) setPlayer(h.player);
@@ -314,7 +333,8 @@ function connect() {
     $('#empty').hidden = true;
   });
   es.addEventListener('state', (e) => applyServerState(JSON.parse(e.data)));
-  es.addEventListener('metrics', (e) => { state.metrics = JSON.parse(e.data); renderMetrics(); });
+  es.addEventListener('metrics', (e) => { state.metrics = JSON.parse(e.data); renderMetrics(); lab.onMetrics(state.metrics); });
+  es.addEventListener('packets', (e) => lab.onPackets(JSON.parse(e.data)));
   es.addEventListener('show', (e) => { state.show = JSON.parse(e.data); consoleUi.renderShow(); });
   es.addEventListener('player', (e) => setPlayer(JSON.parse(e.data)));
   es.addEventListener('cue', (e) => {
@@ -391,6 +411,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'g' || k === 'G') showCmd('go');
   else if (k === 's' || k === 'S') showCmd('stop');
   else if (k === 't' || k === 'T') post('net', { transport: state.srv?.transport === 'udp' ? 'tcp' : 'udp' });
+  else if (k === 'l' || k === 'L') setMode(document.body.dataset.mode === 'lab' ? 'show' : 'lab');
   else if (k === 'f' || k === 'F') { if (!e.repeat) setFlash(true); }
   else if (k === '?' || (k === '/' && e.shiftKey)) help.showModal();
   else if (k === 'Escape' && consoleUi.selectedCue >= 0) consoleUi.deselectCue();

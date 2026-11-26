@@ -148,6 +148,12 @@ export class Conductor extends EventEmitter {
 
   onGatewayMessage(conn, m) {
     const id = conn.sectionId;
+    if (id !== null && id === this.watchSection) {
+      // packet log, gateway -> conductor direction (re-serialised: the same JSON line the gateway sent)
+      const line = JSON.stringify(m);
+      const kind = m.t === MSG.PONG ? 'heartbeat' : m.t === MSG.FLASH || m.t === MSG.STATS ? 'report' : 'ctrl';
+      this.logPacket({ proto: 'tcp', dir: 'in', sectionId: id, bytes: Buffer.byteLength(line) + 1, line, kind });
+    }
     switch (m.t) {
       case MSG.JOIN: return this.onJoin(conn, m);
       case MSG.READY:
@@ -245,7 +251,7 @@ export class Conductor extends EventEmitter {
     conn.sock.write(line); // like sendall(): Node queues whatever the kernel cannot take yet
     const bytes = Buffer.byteLength(line);
     this.metrics.countTcp(nowMs(), { bytes });
-    if (conn.sectionId === this.watchSection && msg.t !== MSG.PING) this.logPacket({ proto: 'tcp', dir: 'out', sectionId: conn.sectionId, bytes, line: line.trim() });
+    if (conn.sectionId === this.watchSection) this.logPacket({ proto: 'tcp', dir: 'out', sectionId: conn.sectionId, bytes, line: line.trim(), kind: msg.t === MSG.PING ? 'heartbeat' : 'ctrl' });
     return true;
   }
 
@@ -344,7 +350,7 @@ export class Conductor extends EventEmitter {
       // Simulated loss: the datagram is never sent. Nobody retransmits it; the gateway sees a seq gap.
       this.metrics.countUdp(nowMs(), { sent: false });
       this.metrics.noteCause(cue.seq, id, CAUSE.UDP_DROP);
-      if (id === this.watchSection) this.logPacket({ proto: 'udp', dir: 'out', sectionId: id, bytes: pkt.length, seq: cue.seq, dropped: true });
+      if (id === this.watchSection) this.logPacket({ proto: 'udp', dir: 'out', sectionId: id, bytes: pkt.length, seq: cue.seq, dropped: true, hex: toHex(pkt), kind: 'cue' });
       return;
     }
     const delay = this.net.delay();
@@ -354,7 +360,7 @@ export class Conductor extends EventEmitter {
       // Like Python's s.sendto(data, (host, port)): fire and forget, no connection, no ACK.
       this.udp.send(pkt, conn.udpPort, this.opts.host, (err) => { if (err) this.udpSendErrors++; });
       this.metrics.countUdp(nowMs(), { sent: true, bytes: pkt.length });
-      if (id === this.watchSection) this.logPacket({ proto: 'udp', dir: 'out', sectionId: id, bytes: pkt.length, seq: cue.seq, hex: toHex(pkt), cue });
+      if (id === this.watchSection) this.logPacket({ proto: 'udp', dir: 'out', sectionId: id, bytes: pkt.length, seq: cue.seq, hex: toHex(pkt), kind: 'cue' });
     };
     if (delay > 0.5) setTimeout(go, delay); else go();
   }
@@ -388,7 +394,7 @@ export class Conductor extends EventEmitter {
       conn.sock.write(item.line);
       this.metrics.countTcp(nowMs(), { bytes: item.bytes, cue: true, retries: item.retries });
       if (conn.sectionId === this.watchSection) {
-        this.logPacket({ proto: 'tcp', dir: 'out', sectionId: conn.sectionId, bytes: item.bytes, seq: item.seq, line: item.line.trim(), retries: item.retries, holWaitMs: Math.round(item.holWait) });
+        this.logPacket({ proto: 'tcp', dir: 'out', sectionId: conn.sectionId, bytes: item.bytes, seq: item.seq, line: item.line.trim(), retries: item.retries, holWaitMs: Math.round(item.holWait), kind: 'cue' });
       }
     }
     if (q.length) conn.tcpTimer = setTimeout(() => this.pumpTcp(conn), q[0].deliverAt - now);

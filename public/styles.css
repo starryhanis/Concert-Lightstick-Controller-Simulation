@@ -321,6 +321,76 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .section-item input { width: 64px; }
 .form-error { color: #ffc2cd; background: rgba(255, 92, 122, 0.12); border: 1px solid rgba(255, 92, 122, 0.4); border-radius: 6px; padding: 6px 8px; font-size: 12px; }
 
+/* ---------------------------------------------------------------- modes */
+body[data-mode="show"] .lab-only, body[data-mode="lab"] .show-only, body[data-mode="lab"] .setlist { display: none !important; }
+body[data-mode="lab"] .layout { grid-template-columns: minmax(0, 1fr) 440px; }
+.mode-switch span { padding: 3px 12px; font-size: 12px; }
+
+/* ---------------------------------------------------------------- network lab */
+details.card > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary::before { content: "▸"; color: var(--faint); font-size: 11px; transition: transform 0.15s; }
+details.card[open] > summary::before { transform: rotate(90deg); }
+details.card > summary h2 { flex: 1; }
+.why p { margin-bottom: 6px; font-size: 13px; line-height: 1.5; }
+.why p:last-child { margin-bottom: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.tile { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: grid; gap: 1px; }
+.tile-label { font-size: 11px; color: var(--muted); }
+.tile-value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tile-sub { font-size: 10.5px; color: var(--faint); }
+.chart-wrap { position: relative; }
+.chart { width: 100%; display: block; }
+.chart .grid { stroke: #262b38; stroke-width: 1; }
+.chart .switch-line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .tick { fill: var(--faint); font-size: 10px; }
+.chart-tip {
+  position: absolute; top: -8px; transform: translateY(-100%); background: rgba(16, 19, 28, 0.97); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 8px; font-size: 12px; pointer-events: none; white-space: nowrap; z-index: 3;
+}
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.key { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.key.ok { background: #0ca30c; } .key.late { background: #fab219; } .key.miss { background: #d03b3b; } .key.wait { background: #3a4154; } .key.off { background: #5b6275; }
+.table-view summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.data-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.data-table th, .data-table td { text-align: right; padding: 2px 6px; border-bottom: 1px solid var(--line); }
+.data-table th:first-child, .data-table td:first-child { text-align: left; }
+.heatmap { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 3px; }
+.hm-cell {
+  display: grid; gap: 0; padding: 3px 2px; border-radius: 5px; border: 0; cursor: pointer; font-size: 10.5px; line-height: 1.25;
+  font-weight: 650; font-variant-numeric: tabular-nums;
+}
+.hm-cell[data-kind="ok"] { background: #0ca30c; color: #0b0b0b; }
+.hm-cell[data-kind="late"] { background: #fab219; color: #0b0b0b; }
+.hm-cell[data-kind="miss"] { background: #d03b3b; color: #fff; }
+.hm-cell[data-kind="off"] { background: #5b6275; color: #fff; }
+.anatomy { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 12px; }
+.anatomy-head { margin-bottom: 6px; }
+.fields { display: flex; flex-wrap: wrap; gap: 4px; }
+.field { display: grid; gap: 1px; padding: 3px 6px; border-radius: 5px; background: var(--panel-2); border: 1px solid var(--line); min-width: 52px; }
+.f-name { font-size: 10px; color: var(--faint); }
+.field code { font: 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; color: #c9d4ff; }
+.f-val { font-size: 11px; }
+.mini-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; border: 1px solid rgba(255,255,255,0.3); }
+.dropped { color: #ff8da1; }
+pre.json, .packet-log pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-all; font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #c9d4ff; }
+.packet-log {
+  list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+}
+.packet-log li { border-bottom: 1px solid #161b27; padding: 3px 6px; }
+.packet-log summary { cursor: pointer; list-style: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.packet-log summary::-webkit-details-marker { display: none; }
+.packet-log .t { color: var(--faint); }
+.packet-log .proto { font-weight: 700; padding: 0 4px; border-radius: 3px; }
+.packet-log .proto.udp { color: #7fe0ff; background: rgba(79, 209, 255, 0.1); }
+.packet-log .proto.tcp { color: #c6b8ff; background: rgba(155, 140, 255, 0.12); }
+.packet-log .bytes { color: var(--muted); }
+.packet-log.hide-cue li[data-kind="cue"], .packet-log.hide-report li[data-kind="report"],
+.packet-log.hide-ctrl li[data-kind="ctrl"], .packet-log.hide-heartbeat li[data-kind="heartbeat"] { display: none; }
+.filters { gap: 4px 12px; }
+
 /* ---------------------------------------------------------------- responsive */
 /* short screens: let the page scroll instead of squeezing the map or overlapping the footer */
 @media (max-height: 760px) and (min-width: 1101px) {
@@ -330,12 +400,13 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 }
 @media (max-width: 1360px) {
   .layout { grid-template-columns: 240px minmax(0, 1fr) 290px; }
+  body[data-mode="lab"] .layout { grid-template-columns: minmax(0, 1fr) 400px; }
   .transport { grid-template-columns: auto minmax(0, 1fr) auto; }
   #edit-song { grid-column: 3; grid-row: 2; justify-self: end; }
   .tempo { grid-column: 2; grid-row: 2; }
 }
 @media (max-width: 1100px) {
-  .layout { grid-template-columns: 1fr; height: auto; }
+  .layout, body[data-mode="lab"] .layout { grid-template-columns: 1fr; height: auto; }
   .setlist { order: 3; max-height: 70vh; }
   .stage-panel { order: 1; }
   .side { order: 2; }

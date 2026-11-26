@@ -347,6 +347,22 @@ test('metrics: on time / late / missed, and a very late TCP cue is re-counted as
   assert.deepEqual([m.totals.onTime, m.totals.late, m.totals.missed], [1, 2, 0]);
 });
 
+test('metrics: an undelivered TCP cue is "waiting", not missed, until its gateway disconnects', () => {
+  const m = new Metrics([{ id: 0, code: 'A' }, { id: 1, code: 'B' }], { onTimeMs: 80, deadlineMs: 4000 });
+  m.setStatus(0, 'ready');
+  m.setStatus(1, 'ready');
+  m.cueSent({ seq: 7, sentAt: 0, color: '#ffffff' }, 'tcp', [0, 1]);
+  m.sweep(10_000); // 10 s later, nothing arrived yet
+  assert.equal(m.totals.missed, 0, 'TCP still delivering: not missed');
+  assert.equal(m.pending(), 2);
+  m.delivered(0, 7, 9800);
+  assert.equal(m.totals.late, 1);
+  m.setStatus(1, 'offline'); // connection lost: now it really will not arrive
+  m.sweep(11_000);
+  assert.equal(m.totals.missed, 1);
+  assert.equal(m.snapshot().sections[1].cause, CAUSE.OFFLINE);
+});
+
 test('cli: argument and range parsing', () => {
   assert.deepEqual(parseArgs(['--sections', '40', '--transport=tcp', '--no-open'], { sections: 60, open: true }), { sections: 40, transport: 'tcp', open: false });
   assert.deepEqual(parseRange('0-2,5,99', 10), [0, 1, 2, 5]);

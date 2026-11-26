@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d16'/%3E%3Ccircle cx='16' cy='11' r='7' fill='%239b59ff'/%3E%3Crect x='14' y='17' width='4' height='11' rx='2' fill='%23c9cfe8'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
+<body data-mode="show">
 <a class="skip-link" href="#console">Skip to show console</a>
 
 <header class="topbar">
@@ -23,6 +23,10 @@
     <span class="pill" id="conn-pill" data-state="connecting"><span class="dot" aria-hidden="true"></span><span id="conn-text">Connecting…</span></span>
     <span class="pill" id="gw-pill"><span class="dot" aria-hidden="true"></span><span id="gw-text">Gateways –/–</span></span>
     <span class="pill" id="net-pill"><span id="net-text">Cues via –</span></span>
+    <div class="seg mode-switch" role="radiogroup" aria-label="Mode (key L)">
+      <label><input type="radio" name="mode" value="show" checked> <span>Show</span></label>
+      <label><input type="radio" name="mode" value="lab"> <span>Network Lab</span></label>
+    </div>
     <button type="button" class="pill pill-btn" id="help-btn" aria-haspopup="dialog">Shortcuts <kbd>?</kbd></button>
   </div>
 </header>
@@ -129,7 +133,7 @@
 
   <!-- ============================================================ right -->
   <aside class="side" id="controls" aria-label="Live controls">
-    <section class="card" aria-labelledby="pads-title">
+    <section class="card show-only" aria-labelledby="pads-title">
       <h2 id="pads-title">Live pads</h2>
       <p class="hint">Overrides the song colours until you press <strong>Back to song colours</strong>.</p>
       <div class="swatches" id="swatches" role="group" aria-label="Colour"></div>
@@ -143,9 +147,10 @@
       <label class="switch"><input type="checkbox" id="reduce" aria-label="Reduce flashing"> <span>Reduce flashing</span></label>
     </section>
 
-    <section class="card" aria-labelledby="net-title">
-      <h2 id="net-title">Network <span class="tag">simulated</span></h2>
-      <div class="seg" role="radiogroup" aria-label="Cue transport">
+    <!-- ======================= Network Lab (hidden in Show mode) ======================= -->
+    <details class="card lab-only" open>
+      <summary><h2 id="net-title">Network conditions <span class="tag">simulated</span></h2></summary>
+      <div class="seg" role="radiogroup" aria-label="Cue transport (key T)">
         <label><input type="radio" name="transport" value="udp" checked> <span>UDP</span></label>
         <label><input type="radio" name="transport" value="tcp"> <span>TCP</span></label>
       </div>
@@ -165,7 +170,65 @@
         <output id="jitter-out" for="jitter">0 ms</output>
       </div>
       <p class="hint">Localhost never loses packets, so loss is simulated at the conductor. UDP: the datagram is not sent. TCP: 200 ms retransmission timeout, doubling, and later cues wait behind it.</p>
-    </section>
+      <div class="row"><button type="button" class="btn small" id="lab-reset">Reset counters</button></div>
+    </details>
+
+    <details class="card lab-only" open>
+      <summary><h2>Why did this happen?</h2></summary>
+      <div id="why" class="why" aria-live="polite"><p class="hint">Waiting for cues…</p></div>
+    </details>
+
+    <details class="card lab-only" open>
+      <summary><h2>Delivery <span class="muted small" id="delivery-window">last 60 cues</span></h2></summary>
+      <div class="tiles" id="delivery-tiles"></div>
+      <div class="chart-wrap" id="chart-wrap">
+        <svg id="delivery-chart" class="chart" role="img" aria-labelledby="chart-desc"></svg>
+        <div id="chart-tip" class="chart-tip" hidden></div>
+      </div>
+      <p id="chart-desc" class="visually-hidden">Stacked columns, one per cue: how many gateways applied it on time, late, or missed it.</p>
+      <div class="legend" aria-hidden="true">
+        <span><i class="key ok"></i>✓ On time (≤ 80 ms)</span>
+        <span><i class="key late"></i>◔ Late</span>
+        <span><i class="key miss"></i>✕ Missed</span>
+        <span><i class="key wait"></i>… Not yet arrived</span>
+      </div>
+      <details class="table-view">
+        <summary>Show as table</summary>
+        <table class="data-table"><thead><tr><th>Cue</th><th>Via</th><th>On time</th><th>Late</th><th>Missed</th><th>Waiting</th></tr></thead><tbody id="chart-table"></tbody></table>
+      </details>
+    </details>
+
+    <details class="card lab-only" open>
+      <summary><h2>Traffic <span class="muted small">per second</span></h2></summary>
+      <div class="tiles" id="traffic-tiles"></div>
+    </details>
+
+    <details class="card lab-only" open>
+      <summary><h2>Section health</h2></summary>
+      <div class="legend">
+        <span><i class="key ok"></i>✓ on time</span><span><i class="key late"></i>◔ late</span>
+        <span><i class="key miss"></i>✕ missed</span><span><i class="key off"></i>⊘ offline</span>
+      </div>
+      <div id="heatmap" class="heatmap" role="group" aria-label="Section health, last 20 cues per section"></div>
+      <label class="switch"><input type="checkbox" id="health-overlay"> <span>Outline problem sections on the stadium map</span></label>
+    </details>
+
+    <details class="card lab-only" open>
+      <summary><h2>Packets</h2></summary>
+      <div class="row">
+        <label for="watch">Watching section</label>
+        <select id="watch"></select>
+        <button type="button" class="btn small" id="log-pause" aria-pressed="false">Pause log</button>
+      </div>
+      <div class="row filters" role="group" aria-label="Show in the log">
+        <label class="switch small"><input type="checkbox" data-kind="cue" checked> <span>Cues</span></label>
+        <label class="switch small"><input type="checkbox" data-kind="report" checked> <span>Reports</span></label>
+        <label class="switch small"><input type="checkbox" data-kind="ctrl" checked> <span>Control</span></label>
+        <label class="switch small"><input type="checkbox" data-kind="heartbeat"> <span>Heartbeats</span></label>
+      </div>
+      <div id="anatomy" class="anatomy"><p class="hint">The latest UDP cue packet appears here, byte by byte.</p></div>
+      <ol id="packet-log" class="packet-log" aria-label="Packet log, newest first"></ol>
+    </details>
 
     <section class="card" aria-labelledby="sec-title">
       <h2 id="sec-title">Section inspector</h2>
@@ -207,6 +270,7 @@
       <tr><td><kbd>R</kbd></td><td>Back to song colours</td></tr>
       <tr><td><kbd>F</kbd> (hold)</td><td>Flash, at a safe rate</td></tr>
       <tr><td><kbd>T</kbd></td><td>Switch cues between UDP and TCP</td></tr>
+      <tr><td><kbd>L</kbd></td><td>Show mode / Network Lab</td></tr>
       <tr><td><kbd>?</kbd></td><td>This help</td></tr>
       <tr><td>Map: <kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></td><td>Pan, zoom, reset (when the map has focus)</td></tr>
       <tr><td>Cue: <kbd>←</kbd>/<kbd>→</kbd>, <kbd>Delete</kbd></td><td>Nudge 1 s (Shift: 0.1 s), remove (when a cue has focus)</td></tr>
