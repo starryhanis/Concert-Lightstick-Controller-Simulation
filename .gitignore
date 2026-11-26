@@ -24,3 +24,6 @@ captures/*.pcapng
 *.aac
 *.flac
 *.ogg
+
+# local Claude Code launch config
+.claude/

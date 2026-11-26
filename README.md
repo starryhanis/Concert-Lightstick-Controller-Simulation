@@ -3,7 +3,7 @@
 > Fan-made educational simulation. Not affiliated with HYBE, BIGHIT MUSIC or BTS.
 > No logos, album art, photos, audio or lyrics are included. All visuals are original.
 
-**Status:** work in progress (Computer Networks, Assignment 4). Milestone M1 done: protocol, stadium model, patterns, safety limiter, setlist data. Networking (M2) is next.
+**Status:** work in progress (Computer Networks, Assignment 4). M2 done: the conductor and 60 section gateways talk over real TCP and UDP sockets, with simulated loss and a comparison benchmark. The stadium view UI (M3) is next.
 
 ## The problem
 
@@ -14,18 +14,50 @@ This project simulates the lighting operator's controller for an 87,000-place st
 - **cue frames go over UDP** (fast, no waiting for lost packets, a late cue is just dropped), and
 - **registration and control go over TCP** (must arrive, in order: who is connected, which song, safety settings).
 
-## Architecture (planned, M2)
+## Architecture
 
 ```
-Browser ──HTTP + Server-Sent Events :3000──► Conductor
-                                              │  TCP :7000  JSON lines: JOIN / WELCOME / READY / PING / SONG / CONFIG / FLASH
-                                              │  UDP → 41000+id  28-byte binary cue frames
-                                              ▼
-                                   ~60 section gateways (1 TCP + 1 UDP socket each)
-                                   each fans a cue out to its ~1,450 seats
+ Browser (UI)                     Conductor  (src/conductor.js)                Section gateways (src/gateway.js)
+ ────────────                     ─────────────────────────────                ─────────────────────────────────
+ EventSource /events  ◄── SSE ──  HTTP server :3000 (src/web.js)
+ fetch POST /api/...  ── HTTP ──►        │
+                                         │  TCP server :7700  ◄──────────────  TCP client     x60
+                                         │    JOIN, READY, PONG, FLASH reports      (one per section)
+                                         │    WELCOME, PING, CONFIG, SONG ──────►
+                                         │
+                                         │  UDP socket :7701  ── 28-byte cue ──►  UDP port 41000 + sectionId   x60
+                                         │                                        fan-out to ~1,450 seats each
 ```
 
 Why gateways instead of one socket per seat: real venues drive seat zones through a few transmitters, and 87,000 sockets would hit operating-system limits. Each gateway stands in for one section's transmitter.
+
+### Connection lifecycle
+
+1. The gateway opens a **TCP** connection and sends `JOIN {sectionId, tier, seats}`.
+2. The conductor checks the section exists and that the seat count matches its own model. Both sides build the same deterministic stadium, so the seat count doubles as a config check. It replies `WELCOME {udpPort: 41000 + sectionId}`.
+3. The gateway binds its **UDP** socket to that port (or any free port if it is taken) and sends `READY {udpPort}`.
+4. From then on, cues arrive as UDP datagrams (or as TCP JSON lines in TCP mode). After applying each cue, the gateway sends a `FLASH` report back over TCP: `{seq, lateMs, gap, lit}`.
+5. The conductor sends `PING` every second. If either side hears nothing for 3.5 s it closes the connection, and the gateway reconnects with exponential backoff (250 ms, 500 ms ... up to 4 s).
+
+### Which protocol carries what, and why
+
+| Message | Transport | Why |
+|---|---|---|
+| Cue frames (colour, pattern, beat) | **UDP** | A cue is only useful **now**. If one is lost, the next beat's cue (~350-700 ms later) carries the full state again, so retransmitting an old cue would only put the crowd out of rhythm. 28 bytes, no handshake, no head-of-line blocking. |
+| JOIN / WELCOME / READY | **TCP** | Registration must arrive exactly once, in order. |
+| Heartbeats (PING/PONG) | **TCP** | They prove the control connection itself is alive. RTT is measured from them. |
+| Song changes, config, safety settings | **TCP** | "Reduce flashing" must never be lost. |
+| FLASH delivery reports | **TCP** | The metrics must be exact. |
+| Browser updates | **HTTP + SSE** | Browsers cannot open raw TCP/UDP sockets. SSE is one long HTTP response the server keeps writing to, and the browser reconnects to it automatically. |
+
+### Simulated loss (localhost never drops packets)
+
+| | What "lost" means here |
+|---|---|
+| **UDP** | The conductor skips `udp.send()` for that gateway. Nobody retransmits. The gateway notices a jump in the sequence number (a "gap"). |
+| **TCP** | The segment "needs a retransmission". The conductor waits a retransmission timeout (RTO) of 200 ms, doubling on every retry (200, 400, 800 ... capped at 6.4 s), before the real `socket.write()`. TCP delivers in order, so every later cue to that gateway waits behind it (**head-of-line blocking**). |
+
+Latency and jitter (base delay plus a random extra) can be added to both. Only cue messages are subject to simulated loss. Control messages are sent immediately.
 
 ## UDP cue packet, version 1 (28 bytes, big-endian / network byte order)
 
@@ -85,16 +117,60 @@ Flashing light can trigger photosensitive seizures. This project follows WCAG 2.
 Requires Node.js 18 or newer. There are no npm dependencies.
 
 ```bash
-npm test
+npm start          # conductor + 60 gateways (separate processes) + opens http://localhost:3000
+npm test           # unit tests
+node test.js       # UDP vs TCP benchmark (about 90 s)
 ```
 
-`npm start` (conductor + gateways + browser) arrives in M2/M3.
+Run the pieces separately, for example in two terminals:
+
+```bash
+node src/conductor.js --sections 60 --transport udp --loss 0
+node src/gateway.js --sections 60            # or --only 0-29 in one terminal and --only 30-59 in another
+```
+
+Useful options: `--sections 40..90`, `--floor 0|4|6|8`, `--latency 20 --jitter 10`, `--metronome 85` (conductor), `--gateway-procs 4` (start.js). The gateways retry until the conductor is up, so start order does not matter.
+
+## Results: UDP vs TCP (`node test.js`)
+
+60 gateways in a separate process, 87,423 places, 48 cues per scenario at MIC Drop's tempo (170 cues/min, one every 353 ms), seed 42. "On time" means applied at most 80 ms after the conductor fired the cue. Loss is simulated. Measured on an Apple M2 Pro with Node 25.2:
+
+| Cues via | Loss | Deliveries | On time | Late | Missed | Avg late | p95 late | Max late | Gaps seen | Retransmits | Bytes/cue |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| UDP | 0% | 2880 | 100.0% | 0.0% | 0.0% | 4.0 ms | 8.0 ms | 14 ms | 0 | 0 | 28 |
+| UDP | 30% | 2880 | 69.6% | 0.0% | 30.4% | 2.8 ms | 5.3 ms | 10 ms | 853 | 0 | 28 |
+| TCP | 0% | 2880 | 100.0% | 0.0% | 0.0% | 3.0 ms | 5.5 ms | 9 ms | 0 | 0 | 151 |
+| TCP | 30% | 2880 | 56.2% | **43.8%** | 0.0% | 492 ms | 2649 ms | 19001 ms | 0 | 1243 | 151 |
+
+How to read it:
+
+- **UDP at 30% loss**: about 30% of deliveries are missed (those sections stay dim for that beat), but every cue that does arrive is on time. The crowd stays in rhythm.
+- **TCP at 30% loss**: nothing is missed, but 44% of deliveries are late, some by seconds. The worst one, 19,001 ms, is exactly 7 retransmissions (200+400+800+1600+3200+6400+6400 ms). Those sections flash out of rhythm.
+- **Gaps seen (853) is lower than not-sent (875)** because a gateway can only notice a missing sequence number when a *later* packet arrives. Losses at the very end of a run are never seen as gaps.
+- Head-of-line blocking gets worse as cues get closer together. At 10 cues/s (`node test.js --quick`), TCP at 30% loss had only 28.5% on time (71.5% late).
+- The few ms of lateness at 0% loss come from one gateway process handling 60 sockets one after another.
+
+## Wireshark
+
+Capture on the loopback interface (`lo0` on macOS). Display filters:
+
+| Filter | Shows |
+|---|---|
+| `udp.srcport == 7701` | cue datagrams from the conductor |
+| `udp.dstport >= 41000 && udp.dstport <= 41089` | cue datagrams to the gateways |
+| `udp.payload[0:2] == 4c:53` | anything starting with the "LS" magic |
+| `tcp.port == 7700` | the TCP control connections (JOIN, WELCOME, PING, FLASH ...) |
+| `tcp.port == 7700 && tcp.flags.syn == 1` | the 3-way handshakes when gateways connect |
+| `tcp.port == 7700 && frame contains "\"t\":\"CUE\""` | cues sent over TCP (TCP mode) |
 
 ## Honest limitations (so far)
 
 - The seat map is approximate and original. Floor sections are less balanced (about 1.5k-3k places) than bowl sections.
 - Colours are fan-compiled and some are unverified. Tempos and durations are editable.
-- Everything runs on one machine (localhost). Packet loss and latency will be **simulated** (M2), because localhost does not lose packets.
+- Everything runs on one machine (localhost). Packet loss, latency and TCP retransmission are **simulated** at the application level, because loopback never loses packets. Real TCP retransmits inside the kernel and also has fast retransmit and congestion control, which are not modelled.
+- In TCP mode, only cue messages go through the simulated retransmission queue. Control messages are sent immediately, so a heartbeat can overtake a delayed cue, which real TCP would not allow.
+- Lateness is measured with one shared clock, which only works because all processes run on the same machine. Across machines you would need clock synchronisation (NTP/PTP).
+- Cues are sent as one unicast datagram per gateway. A real venue might use multicast or broadcast, which would send one packet for all sections.
 
 ## License
 

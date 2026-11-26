@@ -44,3 +44,37 @@ Each entry records: my prompt, what the AI did, what failed, how it was fixed, a
 2. It rendered the seat model to PNG images (sections, catwalk lanes, checker blocks, wave timing) and inspected them. The geometry was correct. It also found that floor sections are less balanced (about 1.5k-3k places) than bowl sections (each tier's sections are within 1%), and documented that as a known limitation.
 
 **One thing I learned:** *(draft, rewrite in my own words)* TCP is a byte stream. One `data` event can contain half a message or three messages glued together, so the application has to mark where each message ends. Here that is a newline. UDP keeps message boundaries: one `send` arrives as exactly one datagram, or not at all.
+
+---
+
+## M2: Conductor, 60 section gateways, simulated loss, benchmark (Thu 26 Nov 2026)
+
+**My prompt:** "Yes, start M2"
+
+**What the AI did:**
+- `src/gateway.js`: one gateway = one TCP client socket + one UDP socket. JOIN, then WELCOME, then bind UDP, then READY. It detects gaps from sequence numbers, drops stale (older) cues, applies a per-section flash limiter, fans each cue out to its ~1,450 seats, and reports every applied cue back over TCP. It reconnects with exponential backoff and uses a 3.5 s heartbeat watchdog. One process can run all 60 gateways (`--only` splits them).
+- `src/conductor.js`: TCP server (control), one UDP socket (cues), PING every second, seat-count check on JOIN (refuses a gateway with a different stadium config), UDP/TCP cue transport switch, `kick` to test reconnects.
+- `src/netsim.js`: simulated loss and latency. UDP = datagram not sent. TCP = 200 ms RTO doubling per retry, plus in-order delivery (head-of-line blocking). Seeded, so runs are reproducible.
+- `src/metrics.js`: on time (<= 80 ms) / late / missed per cue and per section, the cause of each problem (simulated UDP drop, TCP retransmit, waiting behind a retransmit, latency, offline, reorder), and packets/s and bytes/s.
+- `src/web.js`: HTTP + Server-Sent Events for the browser, JSON commands, static files. Binds 127.0.0.1 only, path-traversal guard, POSTs must be JSON (blocks cross-site form posts), Host-header check.
+- `start.js` (`npm start`): runs the conductor and the gateways as separate processes and opens the browser. `test.js`: the UDP/TCP x 0%/30% comparison table with automatic PASS/FAIL checks.
+- Checked in the built-in browser: the temporary status page receives live SSE data, sections turn red when cues are lost, there are no console errors, and after the server is stopped and restarted the page shows "offline" and then reconnects by itself without a reload.
+
+**What failed:**
+1. **TCP delivered cues out of order.** In the first live run, gateways counted 6 "stale" cues and 26 gaps in TCP mode, which is impossible for real TCP. The AI's simulation used one `setTimeout` per delayed cue. Node rounds timer expiry to whole milliseconds, so two cues due in the same millisecond could be written in the wrong order.
+2. **TCP at 30% loss showed "0.0% missed", but the exact count was not zero**, so a `test.js` check failed. The metrics forgot each cue 16 s after it was sent. With the fixed random seed, one delivery needed 7 retransmissions (about 19 s), so its report arrived after the bookkeeping was gone and it stayed "missed".
+3. `parseRange("5")` returned an empty list (`--only 5` would start no gateways), because `Number.isNaN(undefined)` is `false`.
+4. The AI wrote a meaningless test assertion (`... || x`, which always passes) for the TCP backoff.
+5. **Port clash:** macOS's AirPlay Receiver (ControlCenter) already listens on TCP port 7000, the planned control port. It still worked because binding 127.0.0.1 is more specific than AirPlay's wildcard. But with the conductor down, gateways would have connected to AirPlay instead.
+
+**How it was fixed:**
+1. One FIFO send queue per gateway connection, with a single "pump" that writes cues strictly in order. `test.js` now checks "TCP: always in order (no stale cues, no gaps)".
+2. The AI first re-ran only that scenario and printed every missed delivery (none that time, so it depended on the random draws). It then predicted the cause and checked it: after the fix, the maximum lateness changed from 12,603 ms to exactly 19,001 ms (200+400+800+1,600+3,200+6,400+6,400). The metrics now keep a cue until every gateway has answered (2-minute cap). A unit test covers a cue arriving 19 s late.
+3. Explicit `undefined` check, found by a new unit test.
+4. Caught in self-review and replaced with the real formula (RTO sum with the 6.4 s cap). The test now also checks the 7-retry case = 19,000 ms.
+5. Moved the defaults to TCP 7700 / UDP 7701 (checked free with `lsof`). All Wireshark filters in the README were checked with Wireshark's `dftest`.
+- Edge case handled before it could fail: each benchmark scenario starts with a lossless "warm-up" cue, so a gap left over from the previous scenario is not counted in the next one.
+
+**Result (`node test.js`, 170 cues/min, 60 gateways):** UDP at 30% loss: 69.6% on time, 30.4% missed, 0% late. TCP at 30% loss: 0% missed, 43.8% late (p95 2.6 s). Full table in the README.
+
+**One thing I learned:** *(draft, rewrite in my own words)* TCP never loses data, but it turns a loss into a delay. Because it delivers in order, every later cue to that section waits too (head-of-line blocking). For a light show a late cue is as bad as a lost one, so cues go over UDP and only the things that must arrive go over TCP.

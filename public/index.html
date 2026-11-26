@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conductor Status</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0d14; --panel: #151a26; --text: #e8ebf3; --muted: #9aa3b8; --ok: #3ddc84; --warn: #ffb020; --bad: #ff5370; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .muted { color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 12px 0; }
+  .card { background: var(--panel); border-radius: 8px; padding: 10px 14px; min-width: 120px; }
+  .card b { display: block; font-size: 20px; }
+  button, select, input { font: inherit; }
+  button { background: #2a3350; color: var(--text); border: 1px solid #3b4670; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; }
+  .sec { padding: 4px; border-radius: 4px; font-size: 11px; text-align: center; background: #222; }
+  #banner { display: none; background: var(--bad); color: #000; padding: 8px 12px; border-radius: 6px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Conductor status (temporary M2 page)</h1>
+  <p class="muted">The stadium view replaces this page in M3. Loss and latency here are simulated.</p>
+  <div id="banner" role="alert">Conductor offline, reconnecting...</div>
+  <div class="row">
+    <div class="card">Gateways ready<b id="gw">-</b></div>
+    <div class="card">Cues sent<b id="cues">-</b></div>
+    <div class="card">On time<b id="ontime">-</b></div>
+    <div class="card">Late<b id="late">-</b></div>
+    <div class="card">Missed<b id="missed">-</b></div>
+    <div class="card">UDP packets/s<b id="pps">-</b></div>
+  </div>
+  <div class="row">
+    <label>Cue transport
+      <select id="transport"><option value="udp">UDP</option><option value="tcp">TCP</option></select>
+    </label>
+    <label>Simulated loss <input id="loss" type="range" min="0" max="50" value="0"> <span id="lossv">0%</span></label>
+    <button id="metro">Start 85 BPM metronome</button>
+    <button id="reset">Reset metrics</button>
+  </div>
+  <h2 class="muted" style="font-size:14px">Sections (green = on time, amber = late, red = missed or offline)</h2>
+  <div id="grid"></div>
+  <footer>Fan-made educational simulation. Not affiliated with HYBE, BIGHIT MUSIC or BTS.</footer>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const post = (cmd, body) => fetch(`/api/${cmd}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+let metroOn = false;
+const es = new EventSource('/events');
+es.onopen = () => { $('banner').style.display = 'none'; };
+es.onerror = () => { $('banner').style.display = 'block'; };
+es.addEventListener('hello', (e) => {
+  const h = JSON.parse(e.data);
+  $('transport').value = h.state.transport;
+  $('loss').value = h.state.lossPct; $('lossv').textContent = `${h.state.lossPct}%`;
+  metroOn = !!h.state.metronome; $('metro').textContent = metroOn ? 'Stop metronome' : 'Start 85 BPM metronome';
+});
+es.addEventListener('metrics', (e) => {
+  const m = JSON.parse(e.data);
+  const pct = (v) => (v == null ? '-' : `${v.toFixed(1)}%`);
+  $('gw').textContent = `${m.gateways.ready}/${m.gateways.total}`;
+  $('cues').textContent = m.totals.cues;
+  $('ontime').textContent = pct(m.totals.onTimePct);
+  $('late').textContent = pct(m.totals.latePct);
+  $('missed').textContent = pct(m.totals.missedPct);
+  $('pps').textContent = m.rates.udpPackets;
+  $('grid').innerHTML = m.sections.map((s) => {
+    const last = s.recent.slice(-1);
+    const bg = s.state !== 'ready' ? 'var(--bad)' : last === '2' ? 'var(--bad)' : last === '1' ? 'var(--warn)' : 'var(--ok)';
+    return `<div class="sec" style="background:${bg};color:#000" title="${s.code}: ${s.onTime} on time, ${s.late} late, ${s.missed} missed">${s.code}</div>`;
+  }).join('');
+});
+$('transport').onchange = (e) => post('net', { transport: e.target.value });
+$('loss').oninput = (e) => { $('lossv').textContent = `${e.target.value}%`; post('net', { lossPct: Number(e.target.value) }); };
+$('metro').onclick = async () => {
+  metroOn = !metroOn;
+  await post('metronome', metroOn ? { bpm: 85, look: { color: '#43a047', pattern: 'ALL', fadeMs: 450 } } : { bpm: 0 });
+  $('metro').textContent = metroOn ? 'Stop metronome' : 'Start 85 BPM metronome';
+};
+$('reset').onclick = () => post('metrics/reset', {});
+</script>
+</body>
+</html>

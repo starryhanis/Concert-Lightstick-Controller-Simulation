@@ -10,6 +10,9 @@ import { buildStadium, DEFAULTS } from '../src/stadium.js';
 import { PATTERNS, seatOnset, patternId, pulseLevel, heartbeatLevel, restLevel, REDUCED_DEPTH } from '../src/patterns.js';
 import { FlashLimiter, beatDivision, pulseRate, checkFlashTimes, MIN_FLASH_GAP_MS } from '../src/safety.js';
 import { validateShow, validateLibrary, defaultTimeline, songTimeline, resolveColor, cueIndexAt } from '../src/setlist.js';
+import { NetSim, inOrderDeliveryTime, RTO_INITIAL_MS } from '../src/netsim.js';
+import { Metrics, CAUSE } from '../src/metrics.js';
+import { parseArgs, parseRange } from '../src/cli.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -272,6 +275,64 @@ test('library: valid, Dope has ~154 BPM, others empty, all unverified', () => {
   assert.deepEqual(v.errors, []);
   assert.deepEqual(library.songs.map((s) => s.bpm), [154, null, null, null, null]);
   assert.ok(library.songs.every((s) => s.colorSource === 'unverified'));
+});
+
+// ---------------------------------------------------------------- network simulation
+test('netsim: UDP loss rate matches the slider (seeded, reproducible)', () => {
+  const sim = new NetSim({ lossPct: 30, seed: 1 });
+  let lost = 0;
+  for (let i = 0; i < 20000; i++) if (sim.udpLost()) lost++;
+  assert.ok(Math.abs(lost / 20000 - 0.3) < 0.015, `lost ${lost}`);
+  const a = new NetSim({ lossPct: 30, seed: 9 }), b = new NetSim({ lossPct: 30, seed: 9 });
+  for (let i = 0; i < 100; i++) assert.equal(a.udpLost(), b.udpLost());
+  assert.equal(new NetSim({ lossPct: 99 }).lossPct, 50, 'clamped to 50%');
+});
+
+test('netsim: TCP retransmission waits 200, 400, 800 ms ... (exponential backoff)', () => {
+  assert.deepEqual(new NetSim({ lossPct: 0 }).tcpRetransmit(), { retries: 0, retransmitDelayMs: 0 });
+  // expected wait after n losses: 200 + 400 + 800 + ... with each RTO capped at 6400 ms
+  const expectedWait = (n) => Array.from({ length: n }, (_, i) => Math.min(RTO_INITIAL_MS * 2 ** i, 6400)).reduce((a, b) => a + b, 0);
+  assert.equal(expectedWait(2), 600);
+  assert.equal(expectedWait(7), 19000);
+  const sim = new NetSim({ lossPct: 50, seed: 3 });
+  const seen = new Set();
+  for (let i = 0; i < 5000; i++) {
+    const { retries, retransmitDelayMs } = sim.tcpRetransmit();
+    assert.equal(retransmitDelayMs, expectedWait(retries), `${retries} retries`);
+    seen.add(retries);
+  }
+  assert.ok(seen.has(0) && seen.has(1) && seen.has(3) && seen.has(7), [...seen].join(','));
+});
+
+test('netsim: in-order delivery = head-of-line blocking', () => {
+  const st = {};
+  assert.equal(inOrderDeliveryTime(st, 1000), 1000);
+  assert.equal(inOrderDeliveryTime(st, 1600), 1600); // cue 2 was retransmitted (+600 ms)
+  assert.equal(inOrderDeliveryTime(st, 1100), 1600); // cue 3 arrived fine but must wait behind cue 2
+  assert.equal(inOrderDeliveryTime(st, 1700), 1700);
+});
+
+// ---------------------------------------------------------------- metrics
+test('metrics: on time / late / missed, and a very late TCP cue is re-counted as late', () => {
+  const m = new Metrics([{ id: 0, code: 'A' }, { id: 1, code: 'B' }, { id: 2, code: 'C' }], { onTimeMs: 80, deadlineMs: 4000 });
+  m.cueSent({ seq: 1, sentAt: 0, color: '#ffffff' }, 'udp', [0, 1, 2]);
+  m.noteCause(1, 2, CAUSE.UDP_DROP);
+  assert.equal(m.delivered(0, 1, 5).outcome, 'onTime');
+  assert.equal(m.delivered(1, 1, 300).outcome, 'late');
+  assert.equal(m.delivered(1, 1, 300), null, 'duplicate report ignored');
+  assert.equal(m.pending(), 1);
+  m.sweep(4001);
+  assert.deepEqual([m.totals.onTime, m.totals.late, m.totals.missed], [1, 1, 1]);
+  assert.equal(m.snapshot().sections[2].cause, CAUSE.OFFLINE, 'never marked ready -> shown as offline');
+  m.sweep(30000); // entry must survive: section 2 has not answered yet
+  assert.equal(m.delivered(2, 1, 19001).outcome, 'late', 'arrived after the deadline');
+  assert.deepEqual([m.totals.onTime, m.totals.late, m.totals.missed], [1, 2, 0]);
+});
+
+test('cli: argument and range parsing', () => {
+  assert.deepEqual(parseArgs(['--sections', '40', '--transport=tcp', '--no-open'], { sections: 60, open: true }), { sections: 40, transport: 'tcp', open: false });
+  assert.deepEqual(parseRange('0-2,5,99', 10), [0, 1, 2, 5]);
+  assert.equal(parseRange(undefined, 60).length, 60);
 });
 
 // ---------------------------------------------------------------- runner
