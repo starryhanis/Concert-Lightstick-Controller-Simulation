@@ -9,18 +9,87 @@ Computer Networks, Assignment 4 ("Build something" with Agentic AI). Node.js 18+
 
 ![Show mode: setlist, stadium view with 87,423 lightsticks pulsing green, show console with timeline, live pads](docs/screenshots/show-mode.png)
 
-## Quick start
+## How to run it
+
+Everything runs on one computer (macOS, Windows or Linux). Nothing needs to be installed except Node.js, and no internet connection is needed once you have the code.
+
+### 1. Install Node.js 18 or newer
+
+Check in a terminal (on Windows: Command Prompt or PowerShell):
 
 ```bash
-npm start          # conductor + 60 gateways (separate processes), opens http://localhost:3000
-npm test           # 49 unit tests
-node test.js       # UDP vs TCP benchmark, 0% and 30% loss (about 90 s; --quick for about 30 s)
-npm run classic    # classic mode: 200 lightsticks, each with its own gateway
+node -v
 ```
 
-New here? Read the **[step-by-step user guide](USER_GUIDE.md)**. In the app, press **▶ Run demo** for the 90-second UDP vs TCP comparison, or `?` for keyboard shortcuts. The demo is scripted in [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
+If it prints `v18` or higher, you're ready. Otherwise, install the **LTS** version from [nodejs.org](https://nodejs.org) and open a new terminal.
 
-Run the pieces separately (e.g. in two terminals). The gateways keep retrying until the conductor is up, so start order does not matter:
+### 2. Get the code
+
+```bash
+git clone https://github.com/starryhanis/Concert-Lightstick-Controller-Simulation.git
+cd Concert-Lightstick-Controller-Simulation
+```
+
+Without git: on the GitHub page, click **Code → Download ZIP**, unzip it, and `cd` into the unzipped folder.
+
+There is **no `npm install` step**: the project has zero dependencies and uses only Node's built-in modules.
+
+### 3. Start it
+
+```bash
+npm start
+```
+
+After about a second, the terminal shows:
+
+```
+[start] Ready: open http://localhost:3000   (keep this terminal open; Ctrl+C stops everything)
+```
+
+The browser opens by itself. If it doesn't, open **http://localhost:3000** (Chrome is recommended). Keep the terminal open while you use the app.
+
+### 4. Try it (2 minutes)
+
+1. Click **Continue** on the flashing-light warning, then **Skip** (or read) the short tour.
+2. Check the top of the page: the conductor is online and it says **Gateways 60/60**.
+3. Click **▶ Run demo**. It runs for about 80 seconds and compares the three cases with captions, then shows a summary:
+   **UDP, 0% loss** → **UDP, 30% loss** (some sections miss a beat, nothing is late) → **TCP, 30% loss** (nothing is lost, but many commands arrive late).
+4. To try it by hand: double-click **MIC Drop** in the setlist, then change **UDP/TCP** and **packet loss** and watch the stadium and the numbers. Press **L** for the packet view and charts.
+
+### 5. Stop it
+
+Press **Ctrl+C** in the terminal. This stops all the processes.
+
+### Tests and benchmark (optional)
+
+```bash
+npm test               # 49 unit tests, about 3 s
+node test.js --quick   # UDP vs TCP benchmark at 0% and 30% loss, with PASS/FAIL checks, about 30 s
+node test.js           # the full benchmark, about 90 s
+npm run classic        # classic mode: 200 lightsticks, each with its own gateway
+```
+
+### Optional extras
+
+- **AI Show Director with Claude:** start with an Anthropic API key, `ANTHROPIC_API_KEY=your-key npm start` (on Windows PowerShell: `$env:ANTHROPIC_API_KEY="your-key"; npm start`). Without a key, the Director runs its rule-based engine and says so. See [AI Show Director](#ai-show-director-optional).
+- **Wireshark:** the included decoder shows the 28-byte light commands. See [Wireshark](#wireshark).
+- **Music:** you can load your own audio file in the browser to play in sync. No audio is included.
+
+### If something goes wrong
+
+| Problem | Fix |
+|---|---|
+| `node: command not found` | Install Node.js (step 1) and open a new terminal. |
+| "port … is already in use" | Another program uses port 3000, 7700, 7701 or 41000-41059. Close it, or run on other ports: `node start.js --http 3001 --tcp-port 7710 --udp-port 7711 --udp-base 42000`, then open http://localhost:3001 |
+| "The lightstick app is already running" | A copy is already running in another terminal, and the browser opens that one. To restart, press Ctrl+C in the other terminal first. |
+| Fewer than 60 gateways connected | Wait a few seconds; they reconnect by themselves. |
+| A firewall pop-up appears (Windows/macOS) | Allow it. All traffic stays on this computer (127.0.0.1). |
+
+More detail: the **[step-by-step user guide](USER_GUIDE.md)**. The demo is scripted in [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
+
+### Running the parts separately
+
+The conductor and the gateways are separate programs and can run in separate terminals. The gateways keep retrying until the conductor is up, so start order does not matter:
 
 ```bash
 node src/conductor.js --sections 60 --transport udp --loss 0
